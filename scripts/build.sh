@@ -19,9 +19,11 @@ cat >"$dest/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>DawnCommunity</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Dawn Community</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.4.0</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
 codesign --force --sign - "build/Dawn Community.app"
+touch "build/Dawn Community.app"

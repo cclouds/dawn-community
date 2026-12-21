@@ -10,6 +10,12 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         let root=Bundle.main.resourceURL!
         let node=try! String(contentsOf:root.appendingPathComponent("runtime"),encoding:.utf8)
         let app = NSApplication.shared
+        // 同一路径覆盖安装后，Dock 可能仍使用上次启动的图标。
+        if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let icon = NSImage(contentsOf: root.appendingPathComponent(file)) {
+            app.applicationIconImage = icon
+            app.dockTile.display()
+        }
         let menu=NSMenu()
         app.mainMenu=menu
         for (name,actions) in [("Dawn Community",[("退出",#selector(NSApplication.terminate(_:)),"q")]),("编辑",[("撤销",Selector(("undo:")),"z"),("剪切",#selector(NSText.cut(_:)),"x"),("拷贝",#selector(NSText.copy(_:)),"c"),("粘贴",#selector(NSText.paste(_:)),"v"),("全选",#selector(NSText.selectAll(_:)),"a")])] {

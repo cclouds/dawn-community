@@ -23,3 +23,5 @@ PR → D 评审 PR → 确认模型 → 编辑草稿 → 发布评论。接口�
 ## 应用图标
 
 侧栏和网页标签使用 web/dawn.svg。构建脚本从同一份图生成 macOS 图标。运行 npm run build 后检查 build/AppIcon.iconset 中的 16、32 和 256 像素预览，再重新打开应用核对 Dock 与侧栏。npm run ui 验证侧栏图片可解码。
+
+覆盖构建后，系统登记的图标和运行进程的图标都可能已更新，Dock 仍显示旧图。社区版启动时显式设置 applicationIconImage 并刷新 Dock。验收时定位带运行指示点的 Dawn Community 图标，确认显示紫色山谷与浅色河流。
