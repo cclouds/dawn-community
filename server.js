@@ -24,6 +24,7 @@ process.on('exit', () => guard.close())
 const app = engine(home)
 const secret = randomBytes(32).toString('hex')
 const files = new Map([
+  ['/dawn.svg', ['dawn.svg', 'image/svg+xml']],
   ['/', ['index.html', 'text/html']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],

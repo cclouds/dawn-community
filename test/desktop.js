@@ -53,6 +53,9 @@ async function launch() {
 await context.tracing.start({ screenshots: true, snapshots: true })
 try {
   await launch()
+  const brand = page.locator('.brand img')
+  await brand.evaluate((image) => image.decode())
+  assert.equal(await brand.getAttribute('src'), '/dawn.svg')
   await page.screenshot({ path: join(screenshots, 'home.png') })
   await button('＋ 连接模型')
   await page.selectOption('[name=preset]', 'local')
