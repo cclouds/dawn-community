@@ -1,0 +1,87 @@
+import http from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { homedir } from 'node:os'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { engine } from './engine.js'
+
+const root = dirname(fileURLToPath(import.meta.url))
+process.umask(0o077)
+process.env.PATH = join(root, '.tools/node_modules/.bin') + ':' + process.env.PATH
+const home = process.env.COMMUNITY_HOME || join(homedir(), 'Library/Application Support/Dawn Community')
+// Hold the OS-backed lock until exit. Two servers must never fire the same schedule.
+mkdirSync(home, { mode: 0o700, recursive: true })
+const guard = new DatabaseSync(join(home, 'instance.sqlite'))
+try {
+  guard.exec('BEGIN EXCLUSIVE')
+} catch {
+  console.error('此社区版数据目录已被占用')
+  process.exit(1)
+}
+process.on('exit', () => guard.close())
+const app = engine(home)
+const secret = randomBytes(32).toString('hex')
+const files = new Map([
+  ['/', ['index.html', 'text/html']],
+  ['/app.js', ['app.js', 'text/javascript']],
+  ['/style.css', ['style.css', 'text/css']],
+])
+const server = http.createServer(async (req, res) => {
+  const host = '127.0.0.1:' + server.address().port
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  )
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  if (req.headers.host !== host || (req.headers.origin && req.headers.origin !== 'http://' + host))
+    return res.writeHead(403).end()
+  if (files.has(req.url)) {
+    const [name, type] = files.get(req.url)
+    return res
+      .writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
+      .end(readFileSync(join(root, 'web', name)))
+  }
+  if (req.headers.authorization !== 'Bearer ' + secret) return res.writeHead(403).end()
+  res.setHeader('Content-Type', 'application/json')
+  try {
+    if (req.url === '/state' && req.method === 'GET') {
+      const state = app.state()
+      const tag = '"' + state.version + '"'
+      if (
+        !state.busy &&
+        !state.jobs.some((j) => j.status === 'running') &&
+        req.headers['if-none-match'] === tag
+      )
+        return res.writeHead(304).end()
+      res.setHeader('ETag', tag)
+      return res.end(JSON.stringify(state))
+    }
+    if (req.url !== '/action' || req.method !== 'POST') return res.writeHead(404).end()
+    let body = ''
+    req.setEncoding('utf8')
+    for await (const d of req) {
+      body += d
+      if (body.length > 300000) throw Error('请求过大')
+    }
+    const result = await app.action(JSON.parse(body))
+    res.end(JSON.stringify(result || {}))
+  } catch (e) {
+    res.writeHead(400).end(JSON.stringify({ error: e.message, ticket: e.ticket }))
+  }
+})
+server.listen(0, '127.0.0.1', () => {
+  console.log('http://127.0.0.1:' + server.address().port + '/#' + secret)
+  setInterval(() => app.tick().catch((e) => console.error(e.message)), 3000)
+  void app.tick()
+})
+function stop() {
+  app.stop()
+  server.close()
+  setTimeout(() => process.exit(), 3500).unref()
+}
+process.on('SIGTERM', stop)
+process.on('SIGINT', stop)
+if (process.argv.includes('--desktop')) process.stdin.resume().on('end', stop)

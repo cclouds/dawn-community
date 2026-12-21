@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createServer } from 'node:http'
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { engine } from '../engine.js'
+import { proxy, endpoint, generate } from '../network.js'
+function temp(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'community-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+async function serve(t, handle) {
+  const server = createServer(async (req, res) => {
+    let body = ''
+    for await (const part of req) body += part
+    handle(req, res, body && JSON.parse(body))
+  })
+  await new Promise((r) => server.listen(0, '127.0.0.1', r))
+  t.after(() => server.close())
+  return 'http://127.0.0.1:' + server.address().port
+}
+async function approved(app, p) {
+  let ticket
+  await assert.rejects(app.action(p), (e) => !!(ticket = e.ticket))
+  await assert.rejects(app.action({ ...p, text: 'tamper', ticket }), (e) => !!e.ticket)
+  await assert.rejects(app.action(p), (e) => !!(ticket = e.ticket))
+  return app.action({ ...p, ticket })
+}
+const model = { op: 'model', type: 'chat', name: 'test', model: 'tiny', proxy: 'direct', key: 'fake-secret' }
+test('streaming protocols, errors and proxy modes', async (t) => {
+  const url = await serve(t, (req, res, body) => {
+    if (req.url.startsWith('/bad')) {
+      res.writeHead(403).end('denied')
+      return
+    }
+    const token = req.url.startsWith('/models/')
+      ? { candidates: [{ content: { parts: [{ text: '成' }] } }] }
+      : req.url === '/responses'
+        ? { type: 'response.output_text.delta', delta: '成' }
+        : { choices: [{ delta: { content: '成' } }] }
+    res.write('data: ' + JSON.stringify(token) + '\n\n')
+    res.end('data: ' + JSON.stringify(token) + '\n\n')
+  })
+  for (const type of ['gemini', 'responses', 'chat']) {
+    const chunks = []
+    assert.equal(
+      await generate({ ...model, url, type }, 'abc', [{ role: 'user', content: 'Hi' }], (c) =>
+        chunks.push(c),
+      ),
+      '成成',
+    )
+    assert.equal(chunks.length, 2)
+  }
+  if (existsSync('build/transport')) {
+    assert.equal(await generate({ ...model, url, proxy: 'system' }, '', []), '成成')
+    const p = await serve(t, (req, res) => {
+      assert.equal(req.url, 'http://example.invalid/chat/completions')
+      res.end('data: {"choices":[{"delta":{"content":"proxy"}}]}\n\n')
+    })
+    assert.equal(await generate({ ...model, url: 'http://example.invalid', proxy: p }, '', []), 'proxy')
+  }
+  await assert.rejects(generate({ ...model, url: url + '/bad' }, '', []), /403/)
+  assert.throws(() => proxy('http://host:99999'))
+  assert.throws(() => endpoint('http://not-local.dev'))
+})
+test('memory and credentials, model switch and restore, missed repeat fires once', async (t) => {
+  const home = temp(t)
+  let time = Date.now(),
+    seen
+  const url = await serve(t, (req, res, b) => {
+    seen = b.messages
+    res.end('data: {"choices":[{"delta":{"content":"received"}}]}\n\n')
+  })
+  const app = engine(home, { now: () => time })
+  await app.action({ ...model, url })
+  await app.action({ op: 'memory', text: 'remember this' })
+  await app.action({ op: 'chat', text: 'question' })
+  assert.match(seen[0].content, /remember this/)
+  assert.ok(!JSON.stringify(app.state()).includes('fake-secret'))
+  await app.action({ op: 'toggle', list: 'memory', id: app.state().memory[0].id })
+  await approved(app, { op: 'schedule', next: time + 100, repeat: 'daily', text: 'reminder', ai: true })
+  time += 4 * 86400000
+  const reopened = engine(home, { now: () => time })
+  await reopened.tick()
+  await reopened.tick()
+  assert.equal(reopened.state().messages.length, 3)
+  assert.ok(reopened.state().timers[0].next > time)
+  assert.equal(seen.length, 1)
+  const key = app.state().active
+  await reopened.action({ ...model, url, model: 'other' })
+  await reopened.action({ op: 'activate', id: key })
+  assert.equal(engine(home).state().active, key)
+  await reopened.action({ ...model, id: key, url: url + '/other', key: '' })
+  assert.equal(reopened.state().models[0].hasKey, false)
+})
+test('GitHub head check prevents stale write, published comment does not approve', async (t) => {
+  let sha = 'one',
+    writes = 0
+  const url = await serve(t, (req, res, body) => {
+    const item = { number: 123, title: 'change', head: { sha }, state: 'open' }
+    if (req.method === 'POST' && req.url.endsWith('reviews')) {
+      assert.equal(body.event, 'COMMENT')
+      writes++
+      return res.end('{}')
+    }
+    if (req.url.includes('completions'))
+      return res.end('data: {"choices":[{"delta":{"content":"draft"}}]}\n\n')
+    res.end(
+      JSON.stringify(
+        req.url.includes('?')
+          ? req.url.includes('issues')
+            ? []
+            : req.url.includes('files')
+              ? [{ filename: 'file', patch: '+line' }]
+              : [item]
+          : item,
+      ),
+    )
+  })
+  const app = engine(temp(t), { ghBase: url })
+  await app.action({ ...model, url })
+  await app.action({ op: 'githubToken', token: 'test' })
+  const pr = { repo: 'a/b', number: 123, sha }
+  await app.action({ ...pr, op: 'sync' })
+  await approved(app, { ...pr, op: 'review', modelId: app.state().active })
+  assert.equal(app.state().reviews[0].content, 'draft')
+  const comment = { ...pr, op: 'comment', reviewAt: app.state().reviews[0].at, text: 'feedback' }
+  sha = 'two'
+  await assert.rejects(approved(app, comment), /更新/)
+  assert.equal(writes, 0)
+  sha = 'one'
+  await approved(app, comment)
+  await assert.rejects(approved(app, comment), /草稿已变化/)
+  assert.equal(writes, 1)
+})
+test('CLI dispatch, isolated diff, acceptance, cancellation and policy denial', async (t) => {
+  const home = temp(t),
+    repo = temp(t)
+  const git = (...args) => execFileSync('git', args, { cwd: repo })
+  git('init', '-q')
+  writeFileSync(join(repo, 'example'), 'original')
+  git('add', 'example')
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'seed')
+  const prev = process.env.PATH
+  process.env.PATH = home + ':' + prev
+  t.after(() => (process.env.PATH = prev))
+  const app = engine(home)
+  await app.action({ op: 'todos', text: 'work' })
+  const todo = app.state().todos[0].id
+  for (const agent of ['codex', 'gemini', 'claude']) {
+    writeFileSync(join(home, agent), '#!/bin/sh\necho changed >example\necho finished\n', { mode: 0o700 })
+    await approved(app, { op: 'run', repo, agent, text: 'test', todo })
+    for (let i = 0; i < 100 && app.state().jobs[0].status === 'running'; i++) await sleep(40)
+    const job = app.state().jobs[0]
+    assert.equal(job.status, 'review', job.log)
+    assert.match(job.diff, /\+changed/)
+    assert.equal(readFileSync(join(repo, 'example'), 'utf8'), 'original')
+    await app.action({ op: 'accept', id: job.id })
+    assert.ok(app.state().todos[0].done)
+  }
+  const p = { op: 'run', repo, agent: 'codex', text: 'work' }
+  await app.action({ op: 'policy', name: 'run', mode: 'deny' })
+  await assert.rejects(app.action(p), /禁止/)
+  await app.action({ op: 'policy', name: 'run', mode: 'allow' })
+  const { id } = await app.action(p)
+  await app.action({ op: 'cancel', id })
+  for (let i = 0; i < 100 && app.state().jobs[0].status === 'running'; i++) await sleep(40)
+  assert.equal(app.state().jobs[0].status, 'cancelled')
+})
