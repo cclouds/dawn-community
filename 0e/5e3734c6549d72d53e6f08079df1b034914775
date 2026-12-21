@@ -1,0 +1,53 @@
+.gitignore
+  s_2c423c1c4e0036::t_dd4fbc15e2ab77 1-7
+README.md
+  s_2c423c1c4e0036::t_d4c4cf773016b2 1-52
+agents.js
+  s_2c423c1c4e0036::t_c564414e39b106 1-93
+docs/features.md
+  s_2c423c1c4e0036::t_c24a42fe600a93 1-21
+engine.js
+  s_2c423c1c4e0036::t_2f766f49d9e6a8 1-382
+network.js
+  s_2c423c1c4e0036::t_c9b09361522f1d 1-162
+package-lock.json
+  s_2c423c1c4e0036::t_a95a163e1aa8c5 1-82
+package.json
+  s_2c423c1c4e0036::t_15082e62ac70d8 1-20
+scripts/Desktop.swift
+  s_2c423c1c4e0036::t_f1bc127136c282 1-63
+scripts/Icon.swift
+  s_2c423c1c4e0036::t_43068433184a87 1-32
+scripts/build.sh
+  s_2c423c1c4e0036::t_280e916c6b0186 1-27
+scripts/transport.swift
+  s_2c423c1c4e0036::t_26a1862acabe2b 1-53
+server.js
+  s_2c423c1c4e0036::t_0d82819575fded 1-87
+test/core.test.js
+  s_2c423c1c4e0036::t_280188a145d672 1-173
+test/desktop.js
+  s_2c423c1c4e0036::t_39537cf7d53c87 1-143
+web/app.js
+  s_2c423c1c4e0036::t_3454e6ed3a149d 1-584
+web/index.html
+  s_2c423c1c4e0036::t_db7f2b9fa52b61 1-36
+web/style.css
+  s_2c423c1c4e0036::t_5b8cefb5d0fba6 1-517
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "0e5e3734c6549d72d53e6f08079df1b034914775",
+  "prompts": {},
+  "sessions": {
+    "s_2c423c1c4e0036": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ad5-08fa-76a1-8e84-ea2ded71834c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  }
+}
