@@ -1,0 +1,23 @@
+docs/features.md
+  s_2c423c1c4e0036::t_d7220a79303b70 26-27
+scripts/Desktop.swift
+  s_2c423c1c4e0036::t_19afdddf600037 13-18
+scripts/build.sh
+  s_2c423c1c4e0036::t_cb8aa3ac3b4532 22,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "23fd4e4a5c7dcaad01ddab31dd2e5d45b852d544",
+  "prompts": {},
+  "sessions": {
+    "s_2c423c1c4e0036": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ad5-08fa-76a1-8e84-ea2ded71834c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  }
+}
