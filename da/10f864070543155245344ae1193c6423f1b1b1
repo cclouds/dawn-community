@@ -1,0 +1,29 @@
+docs/features.md
+  s_2c423c1c4e0036::t_5753f29663a368 22-25
+scripts/Icon.swift
+  s_2c423c1c4e0036::t_2843884771609f 3-11,13-17,19-20
+server.js
+  s_2c423c1c4e0036::t_bd5be5d27c3f51 27
+test/desktop.js
+  s_2c423c1c4e0036::t_6e741a94876374 56-58
+web/dawn.svg
+  s_2c423c1c4e0036::t_b70aa5661694c0 1-26
+web/index.html
+  s_2c423c1c4e0036::t_f5f4bccb100dab 6,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "da10f864070543155245344ae1193c6423f1b1b1",
+  "prompts": {},
+  "sessions": {
+    "s_2c423c1c4e0036": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ad5-08fa-76a1-8e84-ea2ded71834c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  }
+}
