@@ -1,3 +1,4 @@
+import { redact } from './credentials.js'
 import { openStorage } from './storage.js'
 import { localError } from './errors.js'
 import { backup, restore } from './backup.js'
@@ -29,22 +30,26 @@ function get(rows, key) {
   return item
 }
 const permissions = { run: 'ask', review: 'ask', comment: 'ask', timer: 'ask' }
-export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {}) {
+export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} } = {}) {
   mkdirSync(join(home, 'jobs'), { recursive: true, mode: 0o700 })
-  const store = openStorage(home, {
-    onboarded: false,
-    models: [],
-    active: '',
-    messages: [],
-    memory: [],
-    todos: [],
-    timers: [],
-    jobs: [],
-    policies: { ...permissions },
-    repos: [],
-    reviews: [],
-    token: '',
-  })
+  const store = openStorage(
+    home,
+    {
+      onboarded: false,
+      models: [],
+      active: '',
+      messages: [],
+      memory: [],
+      todos: [],
+      timers: [],
+      jobs: [],
+      policies: { ...permissions },
+      repos: [],
+      reviews: [],
+      token: '',
+    },
+    vault,
+  )
   const s = store.state
   const snapshot = () => backup({ ...s, messages: store.all() })
   s.usage ??= {}
@@ -147,10 +152,12 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       return { reply: await ask(backup, messages, output, signal), model: backup.model + ' · 已切换备用' }
     }
   }
-  const gh = (url, payload) =>
-    github(url, s.token, payload, ghBase).catch((e) => {
-      throw Error(s.token ? e.message.replaceAll(s.token, '***') : e.message)
+  const gh = (url, payload) => {
+    const token = s.token
+    return github(url, token, payload, ghBase).catch((e) => {
+      throw Error(redact(e.message, [token]))
     })
+  }
   function start(data) {
     const { agent } = data,
       repo = repository(data.repo),
@@ -189,7 +196,8 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
     const ctrl = new AbortController()
     running.set(key, ctrl)
     save()
-    execute(job, AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)]), save)
+    const mask = (value) => redact(value, [s.token, ...s.models.map((m) => m.key)])
+    execute(job, AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)]), save, mask)
       .then(() => {
         job.status = 'review'
         notify('J')
@@ -197,7 +205,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       })
       .catch((e) => {
         job.status = ctrl.signal.aborted ? 'cancelled' : 'failed'
-        job.log += '\n' + e.message
+        job.log += '\n' + mask(e.message)
         if (job.status === 'failed') notify('F')
         message('event', agent + ' · ' + job.status + ' · ' + input.slice(0, 80), { job: key })
       })
@@ -210,6 +218,10 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
   }
   const syncing = new Set()
   async function action(data) {
+    const changesCredentials = ['model', 'removeModel', 'githubToken'].includes(data.op)
+    const before = changesCredentials
+      ? { models: s.models.map((m) => ({ ...m })), active: s.active, token: s.token, usage: { ...s.usage } }
+      : null
     const { op } = data,
       key = data.id
     if (op === 'search') return store.search(text(data.term, 500))
@@ -627,7 +639,12 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
         }
       }
     } else throw Error('未知操作')
-    save()
+    try {
+      save()
+    } catch (e) {
+      if (before) Object.assign(s, before)
+      throw e
+    }
   }
   async function tick() {
     for (const t of s.timers) {

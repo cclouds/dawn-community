@@ -1,5 +1,6 @@
+import { credentials } from './credentials.js'
 import { DatabaseSync } from 'node:sqlite'
-import { chmodSync, existsSync, readFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 
 function transaction(db, fn) {
@@ -12,7 +13,8 @@ function transaction(db, fn) {
     throw e
   }
 }
-export function openStorage(home, defaults) {
+export function openStorage(home, defaults, vault) {
+  const secrets = credentials(vault)
   const file = join(home, 'community.sqlite')
   const db = new DatabaseSync(file)
   chmodSync(file, 0o600)
@@ -22,8 +24,19 @@ export function openStorage(home, defaults) {
   const logs = new Map()
   let state
   const pending = []
-  function write() {
-    const { jobs, messages, ...sections } = state
+  function persist(fn = () => {}) {
+    secrets.commit(state, (ref) =>
+      transaction(db, () => {
+        fn()
+        write(ref)
+      }),
+    )
+  }
+  function write(vaultRef) {
+    const { jobs, messages, models, token, ...sections } = state
+    sections.models = models.map(({ key, ...meta }) => meta)
+    sections.vaultRef = vaultRef
+    db.exec("DELETE FROM sections WHERE name='token'")
     const put = db.prepare(
       'INSERT INTO sections VALUES(?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data WHERE data!=excluded.data',
     )
@@ -50,7 +63,7 @@ export function openStorage(home, defaults) {
     for (const j of state.jobs) logs.set(j.id, j.status)
   }
   try {
-    if (version > 2) throw Error('请使用新版 Dawn Community')
+    if (version > 3) throw Error('请使用新版 Dawn Community')
     if (!version) {
       const old = existsSync(legacy) ? JSON.parse(readFileSync(legacy, 'utf8')) : defaults
       for (const k of ['messages', 'jobs', 'models', 'todos', 'timers', 'memory', 'repos', 'reviews']) {
@@ -60,13 +73,12 @@ export function openStorage(home, defaults) {
       state = rest
       state.threads ??= [{ id: 'main', title: '主会话' }]
       for (const row of messages) pending.push({ row })
-      transaction(db, () => {
+      persist(() => {
         db.exec(`CREATE TABLE sections(name TEXT PRIMARY KEY,data TEXT NOT NULL);
  CREATE TABLE jobs(id TEXT PRIMARY KEY,position INTEGER NOT NULL,data TEXT NOT NULL);
  CREATE TABLE messages(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,thread TEXT NOT NULL,role TEXT NOT NULL,at INTEGER NOT NULL,body TEXT NOT NULL,data TEXT NOT NULL);
  CREATE INDEX thread_order ON messages(thread,seq);
  PRAGMA user_version=1;`)
-        write()
       })
     } else {
       state = Object.fromEntries(
@@ -80,6 +92,10 @@ export function openStorage(home, defaults) {
         .all()
         .map((r) => JSON.parse(r.data))
     }
+    if (version) {
+      secrets.load(state)
+      if (state.token || state.models.some((m) => m.key)) persist()
+    }
     if (version < 2)
       transaction(db, () =>
         db.exec(`
@@ -89,6 +105,16 @@ export function openStorage(home, defaults) {
  CREATE TRIGGER delete_search AFTER DELETE ON messages BEGIN INSERT INTO search(search,rowid,body) VALUES('delete',old.seq,old.body);END;
  PRAGMA user_version=2;`),
       )
+    if (version < 3 && existsSync(legacy)) {
+      const old = JSON.parse(readFileSync(legacy, 'utf8'))
+      if (old.token || old.models.some((m) => m.key)) {
+        old.token = ''
+        for (const m of old.models) delete m.key
+        writeFileSync(legacy + '.sanitized', JSON.stringify(old), { mode: 0o600 })
+        renameSync(legacy + '.sanitized', legacy)
+      }
+    }
+    if (version < 3) db.exec('PRAGMA user_version=3')
     committed()
   } catch (e) {
     db.close()
@@ -147,7 +173,7 @@ export function openStorage(home, defaults) {
     },
     save() {
       try {
-        transaction(db, write)
+        persist()
         committed()
       } finally {
         pending.length = 0

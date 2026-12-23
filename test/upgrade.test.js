@@ -64,3 +64,34 @@ test('indexed search, short queries, equal-time pagination and thread clear', as
   await app.action({ op: 'clear' })
   assert.deepEqual(await app.action({ op: 'search', term: 'needle' }), [])
 })
+import { redact } from '../credentials.js'
+test('denied Keychain migration keeps original; successful migration removes credentials from disk', async (t) => {
+  const home = temp(t),
+    p = join(home, 'community.json')
+  const input = {
+    ...legacy([]),
+    token: 'private-token-124',
+    models: [{ id: crypto.randomUUID(), key: 'private-key-421' }],
+  }
+  writeFileSync(p, JSON.stringify(input))
+  const values = new Map()
+  let deny = true
+  const vault = (op, id, value) => {
+    if (deny && op === 'write') throw Error('denied')
+    if (op === 'write') values.set(id, value)
+    if (op === 'delete') values.delete(id)
+    return values.get(id)
+  }
+  assert.throws(() => engine(home, { vault }), /denied/)
+  assert.equal(JSON.parse(readFileSync(p)).token, input.token)
+  deny = false
+  engine(home, { vault })
+  const app = engine(home, { vault })
+  assert.ok(app.state().models[0].hasKey && app.state().hasToken)
+  for (const file of [p, join(home, 'community.sqlite')])
+    assert.doesNotMatch(readFileSync(file, 'utf8'), /private-token|private-key/)
+  deny = true
+  await assert.rejects(app.action({ op: 'githubToken', token: '' }), /denied/)
+  assert.ok(app.state().hasToken)
+  assert.doesNotMatch(redact('Authorization: Bearer private-key-421 password=123'), /private|123/)
+})

@@ -6,7 +6,14 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { engine } from '../engine.js'
+import { engine as openEngine } from '../engine.js'
+const store = new Map()
+function vault(op, id, input) {
+  if (op === 'write') store.set(id, input)
+  if (op === 'delete') store.delete(id)
+  return store.get(id)
+}
+const engine = (home, options) => openEngine(home, { ...options, vault })
 import { proxy, endpoint, generate } from '../network.js'
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(), 'community-'))

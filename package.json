@@ -12,7 +12,7 @@
     "web": "node server.js",
     "test": "node --test test/*.test.js",
     "ui": "node test/desktop.js",
-    "preweb": "bash scripts/rich.sh",
+    "preweb": "bash scripts/keychain.sh && bash scripts/rich.sh",
     "preui": "bash scripts/rich.sh"
   },
   "devDependencies": {

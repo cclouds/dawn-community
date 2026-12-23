@@ -7,6 +7,8 @@ swift scripts/Icon.swift
 iconutil -c icns build/AppIcon.iconset -o "$dest/Resources/AppIcon.icns"
 swiftc scripts/transport.swift -o build/transport
 swiftc scripts/Desktop.swift -o "$dest/MacOS/DawnCommunity"
+bash scripts/keychain.sh
+cp build/keychain "$dest/Resources/build/"
 bash scripts/rich.sh
 cp build/rich.js "$dest/Resources/build/"
 mkdir -p "$dest/Resources/Licenses"

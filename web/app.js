@@ -444,7 +444,7 @@ function settings() {
       )
       .join(
         '',
-      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.12.0　${L('凭据随数据保存在当前用户专属文件中，未加密。', 'Credentials are stored unencrypted in a user-only local file.')}</p></div>`
+      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.12.0　${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</p></div>`
   )
 }
 function render(scroll = false) {
@@ -721,8 +721,8 @@ function model(m = {}) {
         '> Request streaming usage statistics (if supported)</label>',
       ) +
       L(
-        '<small>凭据存于本地用户专属文件，未加密。保存后设为默认模型。</small>',
-        '<small>Credentials are stored unencrypted in a user-only file. Saving makes this model the default.</small>',
+        '<small>凭据保存在 macOS 钥匙串中。保存后设为默认模型。</small>',
+        '<small>Credentials are stored in macOS Keychain. Saving makes this model the default.</small>',
       ),
     (p) => act('model', { ...p, id: m.id, proxy: p.mode === 'custom' ? p.proxy : p.mode }),
     L('保存并使用', 'Save and use'),
