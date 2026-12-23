@@ -331,7 +331,7 @@ test('portable restore validates before writing, keeps credentials and pauses ti
   assert.equal(s.memory.length, 1)
   assert.equal(s.models[0].hasKey, true)
   assert.equal(s.timers[0].enabled, false)
-  assert.equal(JSON.parse(readFileSync(join(home, 'community.json'))).token, 'secret-token')
+  assert.ok(s.hasToken)
   assert.equal(JSON.parse(readFileSync(join(home, 'before-restore.json'))).memory.length, 2)
   await assert.rejects(
     reopened.action({ op: 'toggle', list: 'timers', id: s.timers[0].id }),

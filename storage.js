@@ -1,0 +1,123 @@
+import { DatabaseSync } from 'node:sqlite'
+import { chmodSync, existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+function transaction(db, fn) {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    fn()
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+export function openStorage(home, defaults) {
+  const file = join(home, 'community.sqlite')
+  const db = new DatabaseSync(file)
+  chmodSync(file, 0o600)
+  db.exec('PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON')
+  const version = db.prepare('PRAGMA user_version').get().user_version
+  const legacy = join(home, 'community.json')
+  const logs = new Map()
+  let state
+  const pending = []
+  function write() {
+    const { jobs, messages, ...sections } = state
+    const put = db.prepare(
+      'INSERT INTO sections VALUES(?,?) ON CONFLICT(name) DO UPDATE SET data=excluded.data WHERE data!=excluded.data',
+    )
+    for (const [name, value] of Object.entries(sections)) put.run(name, JSON.stringify(value))
+    const task = db.prepare(
+      'INSERT INTO jobs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,position=excluded.position',
+    )
+    jobs.forEach((j, index) => {
+      const pos = jobs.length - index
+      if (j.status === 'running' || logs.get(j.id) !== j.status) task.run(j.id, pos, JSON.stringify(j))
+    })
+    const add = db.prepare('INSERT INTO messages(id,thread,role,at,body,data) VALUES(?,?,?,?,?,?)')
+    for (const op of pending) {
+      if (op.clear) db.prepare('DELETE FROM messages WHERE thread=?').run(op.clear)
+      else if (op.reset) db.exec('DELETE FROM messages')
+      else {
+        const { id, thread = 'main', role, at, content, ...extra } = op.row
+        add.run(id, thread, role, at, content, JSON.stringify(extra))
+      }
+    }
+  }
+  function committed() {
+    pending.length = 0
+    for (const j of state.jobs) logs.set(j.id, j.status)
+  }
+  try {
+    if (version > 1) throw Error('请使用新版 Dawn Community')
+    if (!version) {
+      const old = existsSync(legacy) ? JSON.parse(readFileSync(legacy, 'utf8')) : defaults
+      for (const k of ['messages', 'jobs', 'models', 'todos', 'timers', 'memory', 'repos', 'reviews']) {
+        if (!Array.isArray(old[k])) throw Error('Invalid community.json: ' + k)
+      }
+      const { messages, ...rest } = old
+      state = rest
+      state.threads ??= [{ id: 'main', title: '主会话' }]
+      for (const row of messages) pending.push({ row })
+      transaction(db, () => {
+        db.exec(`CREATE TABLE sections(name TEXT PRIMARY KEY,data TEXT NOT NULL);
+ CREATE TABLE jobs(id TEXT PRIMARY KEY,position INTEGER NOT NULL,data TEXT NOT NULL);
+ CREATE TABLE messages(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,thread TEXT NOT NULL,role TEXT NOT NULL,at INTEGER NOT NULL,body TEXT NOT NULL,data TEXT NOT NULL);
+ CREATE INDEX thread_order ON messages(thread,seq);
+ PRAGMA user_version=1;`)
+        write()
+      })
+    } else {
+      state = Object.fromEntries(
+        db
+          .prepare('SELECT * FROM sections')
+          .all()
+          .map((r) => [r.name, JSON.parse(r.data)]),
+      )
+      state.jobs = db
+        .prepare('SELECT data FROM jobs ORDER BY position DESC')
+        .all()
+        .map((r) => JSON.parse(r.data))
+    }
+    committed()
+  } catch (e) {
+    db.close()
+    throw e
+  }
+  const unpack = ({ id, thread, at, role, body, data }) => ({
+    id,
+    thread,
+    at,
+    role,
+    content: body,
+    ...JSON.parse(data),
+  })
+  return {
+    state,
+    db,
+    unpack,
+    all: () => db.prepare('SELECT * FROM messages ORDER BY seq').all().map(unpack),
+    context: (thread) =>
+      db
+        .prepare(
+          "SELECT role,body AS content FROM messages WHERE thread=? AND role IN ('user','assistant') ORDER BY seq DESC LIMIT 16",
+        )
+        .all(thread)
+        .reverse(),
+    add: (row) => pending.push({ row }),
+    clear: (thread) => pending.push({ clear: thread }),
+    replace(rows) {
+      pending.push({ reset: true })
+      for (const row of rows) pending.push({ row })
+    },
+    save() {
+      try {
+        transaction(db, write)
+        committed()
+      } finally {
+        pending.length = 0
+      }
+    },
+  }
+}

@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite'
 import { chromium } from 'playwright'
 import { createServer } from 'node:http'
 import { writeFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -31,7 +32,26 @@ page.on('pageerror', (e) => errors.push(e.message))
 const button = (name) => page.getByRole('button', { name, exact: true }).first().click()
 const fill = (name, value) => page.locator('dialog [name="' + name + '"]').fill(value)
 const wait = (txt) => page.getByText(txt, { exact: true }).first().waitFor()
-const state = () => JSON.parse(readFileSync(join(home, 'community.json'), 'utf8'))
+const state = () => {
+  const db = new DatabaseSync(join(home, 'community.sqlite'), { readOnly: true })
+  try {
+    return {
+      ...Object.fromEntries(
+        db
+          .prepare('SELECT * FROM sections')
+          .all()
+          .map((r) => [r.name, JSON.parse(r.data)]),
+      ),
+      jobs: db
+        .prepare('SELECT data FROM jobs ORDER BY position DESC')
+        .all()
+        .map((r) => JSON.parse(r.data)),
+      messages: db.prepare('SELECT body FROM messages').all(),
+    }
+  } finally {
+    db.close()
+  }
+}
 const repo = join(home, 'sample')
 mkdirSync(repo)
 execFileSync('git', ['init', '-q', repo])

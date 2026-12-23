@@ -1,9 +1,10 @@
+import { openStorage } from './storage.js'
 import { localError } from './errors.js'
 import { backup, restore } from './backup.js'
 import { canonical, recall, priority } from './web/planner.js'
 import { attachments } from './attachments.js'
 import { randomUUID as id } from 'node:crypto'
-import { realpathSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { commands, executable, repository, execute } from './agents.js'
 import { requestModel } from './services.js'
@@ -30,25 +31,22 @@ function get(rows, key) {
 const permissions = { run: 'ask', review: 'ask', comment: 'ask', timer: 'ask' }
 export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {}) {
   mkdirSync(join(home, 'jobs'), { recursive: true, mode: 0o700 })
-  const file = join(home, 'community.json')
-  const s = existsSync(file)
-    ? JSON.parse(readFileSync(file, 'utf8'))
-    : {
-        onboarded: false,
-        models: [],
-        active: '',
-        messages: [],
-        memory: [],
-        todos: [],
-        timers: [],
-        jobs: [],
-        policies: { ...permissions },
-        repos: [],
-        reviews: [],
-        token: '',
-      }
-  s.threads ??= [{ id: 'main', title: '主会话' }]
-  for (const row of s.messages) row.thread ??= 'main'
+  const store = openStorage(home, {
+    onboarded: false,
+    models: [],
+    active: '',
+    messages: [],
+    memory: [],
+    todos: [],
+    timers: [],
+    jobs: [],
+    policies: { ...permissions },
+    repos: [],
+    reviews: [],
+    token: '',
+  })
+  const s = store.state
+  const snapshot = () => backup({ ...s, messages: store.all() })
   s.usage ??= {}
   const language = () => s.language || 'zh'
   const L = (zh, en) => (language() === 'en' ? en : zh)
@@ -58,12 +56,11 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
     partial = '',
     version = 0
   function save() {
-    writeFileSync(file + '.tmp', JSON.stringify(s), { mode: 0o600 })
-    renameSync(file + '.tmp', file)
+    store.save()
     version++
   }
   function message(role, content, extra = {}) {
-    s.messages.push({ id: id(), at: now(), thread: 'main', role, content, ...extra })
+    store.add({ id: id(), at: now(), thread: 'main', role, content, ...extra })
   }
   for (const job of s.jobs)
     if (job.status === 'running') {
@@ -80,6 +77,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
     const { token, models, ...rest } = s
     return {
       ...rest,
+      messages: store.all(),
       usage:
         language() === 'en'
           ? Object.fromEntries(
@@ -206,14 +204,15 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
   async function action(data) {
     const { op } = data,
       key = data.id
-    if (op === 'backup') return backup(s)
+    if (op === 'backup') return snapshot()
     if (op === 'restore') {
       check(!chat && !running.size && !s.timers.some((t) => t.status === '运行中'), '请等待执行结束')
-      const next = restore(data.backup, s)
-      const previous = backup(s)
+      const { messages, ...next } = restore(data.backup, s)
+      const previous = snapshot()
       const original = { ...s }
       writeFileSync(join(home, 'before-restore.json.tmp'), JSON.stringify(previous), { mode: 0o600 })
       renameSync(join(home, 'before-restore.json.tmp'), join(home, 'before-restore.json'))
+      store.replace(messages)
       Object.assign(s, next)
       tickets.clear()
       try {
@@ -241,7 +240,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       else {
         check(chat?.thread !== key, '请先停止生成')
         s.threads = s.threads.filter((t) => t !== row)
-        s.messages = s.messages.filter((m) => m.thread !== key)
+        store.clear(key)
       }
     } else if (op === 'theme') {
       check(['light', 'dark', 'system'].includes(data.value))
@@ -299,10 +298,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       const m = active(),
         input = text(data.text)
       const memories = recall(s.memory, input)
-      const msgs = s.messages
-        .filter((x) => x.thread === thread && ['user', 'assistant'].includes(x.role))
-        .slice(-16)
-        .map(({ role, content }) => ({ role, content: content.slice(-8000) }))
+      const msgs = store.context(thread).map(({ role, content }) => ({ role, content: content.slice(-8000) }))
       if (memories)
         msgs.unshift({
           role: 'system',
@@ -337,7 +333,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       return
     } else if (op === 'clear') {
       check(!chat, '请先停止生成')
-      s.messages = s.messages.filter((m) => m.thread !== (data.thread ?? 'main'))
+      store.clear(data.thread ?? 'main')
     } else if (op === 'memory' || op === 'todos') {
       const change = { text: text(data.text, 2000) }
       if (op === 'todos') {
