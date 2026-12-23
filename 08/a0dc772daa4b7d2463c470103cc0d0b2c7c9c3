@@ -1,0 +1,35 @@
+engine.js
+  s_d8ab33ee81f285::t_9f2b9c542bdf2b 78-85,87-88,392-399,423-437,682-696,698-719,722-731
+test/core.test.js
+  s_2c423c1c4e0036::t_03e43ac4436cdc 348-376
+test/upgrade.test.js
+  s_d8ab33ee81f285::t_79fa1ecec97e01 98-136
+web/app.js
+  s_d8ab33ee81f285::t_c7239932d468d7 25,252-254,598,627-634,968-969
+web/planner.js
+  s_d8ab33ee81f285::t_6018aaa4592492 26,54,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "08a0dc772daa4b7d2463c470103cc0d0b2c7c9c3",
+  "prompts": {},
+  "sessions": {
+    "s_2c423c1c4e0036": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ad5-08fa-76a1-8e84-ea2ded71834c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    },
+    "s_d8ab33ee81f285": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29d27-6f81-78f3-b981-cf9d3feefe1a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  }
+}
