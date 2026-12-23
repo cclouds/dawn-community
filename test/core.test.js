@@ -291,3 +291,22 @@ test('watched issues survive paging, closure and partial sync failure', async (t
   await app.action({ op: 'removeRepo', repo })
   assert.equal(app.state().repos.length, 1)
 })
+import { plan, ranked, recall } from '../web/planner.js'
+test('recall, deduplication, priority and local calendar previews', async (t) => {
+  const app = engine(temp(t))
+  await app.action({ op: 'memory', text: 'Coffee 北京' })
+  await assert.rejects(app.action({ op: 'memory', text: 'coffee  北京' }))
+  await app.action({ op: 'memory', text: 'other' })
+  const memory = app.state().memory
+  assert.equal(recall(memory, '北京天气'), 'Coffee 北京\nother')
+  await app.action({ op: 'pin', id: memory[0].id })
+  assert.equal(recall(memory, '北京天气'), 'other\nCoffee 北京')
+  for (const text of ['尽快处理', 'normal']) await app.action({ op: 'todos', text })
+  assert.equal(ranked(app.state().todos)[0].priority, 'high')
+  const d = new Date(2026, 5, 1, 10)
+  assert.equal(plan('每周一上午9点半 开会', +d).next, +new Date(2026, 5, 8, 9, 30))
+  assert.equal(plan('daily 15:30 walk', +d).repeat, 'daily')
+  assert.equal(plan('明天下午2点 提醒', +d).next, +new Date(2026, 5, 2, 14))
+  assert.equal(plan('今天 24:00 无效', +d), undefined)
+  assert.equal(plan('10分钟后 喝水', +d).next, +d + 600000)
+})

@@ -1,3 +1,4 @@
+import { plan, priority, ranked } from './planner.js'
 import { markdown } from './rich.js'
 const $ = (s) => document.querySelector(s)
 const secret = location.hash.slice(1) || sessionStorage.getItem('session')
@@ -205,15 +206,20 @@ function chat() {
   )
 }
 function list() {
-  const rows = s[page]
+  const rows =
+    page === 'todos'
+      ? ranked(s.todos)
+      : page === 'memory'
+        ? [...s.memory].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
+        : s[page]
   return (
-    `<div class="bar"><p>${{ todos: '验收关联任务后，待办会一起完成。', memory: '对话附带最近 30 条启用的记忆，最多 6000 字符。', timers: '应用运行时检查计划，重开时补执行一次错过的计划。' }[page]}</p>${btn('add', '＋ 新建', '', 'primary')}</div>` +
+    `<div class="bar"><p>${{ todos: '验收关联任务后，待办会一起完成。', memory: '按置顶、相关性和时间选取最多 30 条启用的记忆，最多 6000 字符。', timers: '应用运行时检查计划，重开时补执行一次错过的计划。' }[page]}</p>${page === 'timers' ? btn('parse', '自然语言') : page === 'memory' ? '<input id="filterMemory" placeholder="搜索记忆">' : ''}${btn('add', '＋ 新建', '', 'primary')}</div>` +
     rows
       .map((r) => {
         const todo = page === 'todos',
           timer = page === 'timers'
         return `<div class="card"><div class="line">${todo ? `<input aria-label="完成" type="checkbox" data-toggle="${r.id}" ${r.done ? 'checked' : ''}>` : ''}<div class="pre ${r.done ? 'done' : ''}">${esc(r.text)}</div></div>
-    <div class="actions">${todo ? (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', '派发任务', r.id) : '') : timer ? tag({ once: '单次', daily: '每天', weekly: '每周' }[r.repeat]) + tag(r.ai ? '模型指令' : '提醒') + '<small>' + esc(r.status) + (r.next ? ' · 下次 ' + when(r.next) : '') + (r.last ? ' · 最近 ' + when(r.last) : '') + '</small>' : tag(r.enabled ? '已启用' : '已停用')}
+    <div class="actions">${todo ? tag({ high: '优先', normal: '普通', low: '稍后' }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', '派发任务', r.id) : '') : timer ? tag({ once: '单次', daily: '每天', weekly: '每周' }[r.repeat]) + tag(r.ai ? '模型指令' : '提醒') + '<small>' + esc(r.status) + (r.next ? ' · 下次 ' + when(r.next) : '') + (r.last ? ' · 最近 ' + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? '取消置顶' : '置顶', r.id) + tag(r.enabled ? '已启用' : '已停用')}
     <div class="spacer"></div>${!todo && (!timer || r.next) ? btn('toggle', r.enabled ? '停用' : '启用', r.id) : ''}${!timer ? btn('edit', '编辑', r.id) : ''}${btn('remove', '删除', r.id, 'flat danger')}</div></div>`
       })
       .join('') +
@@ -452,18 +458,30 @@ function edit(list, r = {}) {
   if (list === 'timers')
     return modal(
       '新建定时任务',
-      area('提醒内容或模型指令') +
-        input('首次执行时间', 'at', local(Date.now() + 600000), 'datetime-local', 'required') +
-        select('重复', 'repeat', { once: '只执行一次', daily: '每天', weekly: '每周' }) +
+      area('提醒内容或模型指令', r.text) +
+        input('首次执行时间', 'at', local(r.next || Date.now() + 600000), 'datetime-local', 'required') +
+        select('重复', 'repeat', { once: '只执行一次', daily: '每天', weekly: '每周' }, r.repeat) +
         '<label><input type="checkbox" name="ai"> 到点交给默认模型执行</label><small>结果发送到主会话。请保持社区版运行。</small>',
       (p) => act('schedule', { ...p, next: +new Date(p.at), ai: !!p.ai }),
     )
   modal(
     (r.id ? '编辑' : '新建') + (list === 'memory' ? '记忆' : '待办'),
     area('内容', r.text) +
-      (list === 'todos' ? input('截止时间（可选）', 'at', local(r.due), 'datetime-local') : ''),
+      (list === 'todos'
+        ? select(
+            '优先级',
+            'priority',
+            { auto: '自动推荐', high: '优先', normal: '普通', low: '稍后' },
+            r.priority || 'auto',
+          ) + input('截止时间（可选）', 'at', local(r.due), 'datetime-local')
+        : ''),
     async (p) => {
-      await act(list, { id: r.id, text: p.text, due: +new Date(p.at) || 0 })
+      await act(list, {
+        id: r.id,
+        text: p.text,
+        priority: p.priority === 'auto' ? priority(p.text) : p.priority,
+        due: +new Date(p.at) || 0,
+      })
       toast('已保存')
     },
   )
@@ -680,6 +698,19 @@ async function click(a, k) {
         await refresh(true)
         throw error
       }
+    case 'pin':
+      return act(a, { id: k })
+    case 'parse':
+      return modal(
+        '自然语言定时任务',
+        area('例如，每天上午9点 读书、每周一 14:30 周会、10分钟后 休息'),
+        (p) => {
+          const draft = plan(p.text)
+          if (!draft) throw Error('请检查时间和提醒内容')
+          edit('timers', draft)
+        },
+        '预览计划',
+      )
     case 'add':
       return edit(page)
     case 'edit':
@@ -828,6 +859,9 @@ document.onchange = async (e) => {
   }
 }
 document.oninput = (e) => {
+  if (e.target.id === 'filterMemory')
+    for (const row of document.querySelectorAll('article .card'))
+      row.hidden = !row.querySelector('.pre').textContent.toLowerCase().includes(e.target.value.toLowerCase())
   if (e.target.id === 'prompt') draft = e.target.value
   if (e.target.id.startsWith('review-')) {
     const n = Number(e.target.id.slice(7))

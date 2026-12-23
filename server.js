@@ -36,6 +36,7 @@ const files = new Map([
   ['/dawn.svg', ['dawn.svg', 'image/svg+xml']],
   ['/', ['index.html', 'text/html']],
   ['/rich.js', ['../build/rich.js', 'text/javascript']],
+  ['/planner.js', ['planner.js', 'text/javascript']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
 ])

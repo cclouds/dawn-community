@@ -1,3 +1,4 @@
+import { canonical, recall, priority } from './web/planner.js'
 import { attachments } from './attachments.js'
 import { randomUUID as id } from 'node:crypto'
 import { realpathSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
@@ -257,12 +258,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       const files = attachments(data.files)
       const m = active(),
         input = text(data.text)
-      const memories = s.memory
-        .filter((x) => x.enabled)
-        .slice(0, 30)
-        .map((x) => x.text)
-        .join('\n')
-        .slice(0, 6000)
+      const memories = recall(s.memory, input)
       const msgs = s.messages
         .filter((x) => x.thread === thread && ['user', 'assistant'].includes(x.role))
         .slice(-16)
@@ -298,9 +294,21 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       s.messages = s.messages.filter((m) => m.thread !== (data.thread ?? 'main'))
     } else if (op === 'memory' || op === 'todos') {
       const change = { text: text(data.text, 2000) }
-      if (op === 'todos') change.due = Number(data.due) || 0
+      if (op === 'todos') {
+        change.due = Number(data.due) || 0
+        check(!change.due || Number.isFinite(new Date(change.due).getTime()))
+        change.priority = data.priority || priority(change.text)
+        check(['normal', 'high', 'low'].includes(change.priority))
+      } else
+        check(
+          !s.memory.some((m) => m.id !== key && canonical(m.text) === canonical(change.text)),
+          '已存在相同记忆',
+        )
       if (key) Object.assign(get(s[op], key), change)
       else s[op].unshift({ ...change, id: id(), enabled: true, done: false, at: now() })
+    } else if (op === 'pin') {
+      const row = get(s.memory, key)
+      row.pinned = !row.pinned
     } else if (op === 'toggle') {
       check(['memory', 'todos', 'timers'].includes(data.list))
       const row = get(s[data.list], key),
