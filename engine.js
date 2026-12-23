@@ -75,7 +75,17 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
     }
   for (const t of s.timers)
     if (t.status === '运行中') {
+      t.history ??= []
+      if (!t.history.length) t.history.push({ id: id(), at: t.last, slot: t.last })
+      const h = t.history[0]
+      Object.assign(h, {
+        status: 'interrupted',
+        retryable: true,
+        note: t.ai ? L('上次请求可能已发出，请检查后重试', 'Check the previous request before retrying') : '',
+      })
       t.status = '上次运行中断'
+      if (t.ai) message('event', h.note + ' · ' + t.text)
+      else t.retryAt = now()
       save()
     }
   function update(tag, offset, jobId) {
@@ -379,6 +389,14 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
       const row = get(s[data.list], key),
         field = data.list === 'todos' ? 'done' : 'enabled'
       if (data.list === 'timers') {
+        check(row.status !== '运行中', '请等待执行结束')
+        if (row.retryAt) {
+          delete row.retryAt
+          row.enabled = false
+          row.status = '已暂停'
+          save()
+          return
+        }
         check(row.next, '已结束的计划请重新创建')
         if (!row.enabled) {
           if (row.ai) active()
@@ -402,6 +420,21 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
       check(['memory', 'todos', 'timers'].includes(data.list))
       check(get(s[data.list], key).status !== '运行中', '请等待执行结束')
       s[data.list] = s[data.list].filter((x) => x.id !== key)
+    } else if (op === 'retryTimer') {
+      const t = get(s.timers, key),
+        h = t.history?.[0]
+      check(h?.retryable && h.id === data.run && t.status !== '运行中', '记录已变更，请刷新')
+      authorize(
+        'timer',
+        data,
+        L(
+          '重新执行一次？若模型已经收到请求，可能再次计费。',
+          'Retry once? A previously submitted model request may be billed again.',
+        ) +
+          '\n' +
+          t.text,
+      )
+      return runTimer(t, h)
     } else if (op === 'schedule') {
       const next = Number(data.next),
         input = text(data.text, 2000)
@@ -646,29 +679,56 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
       throw e
     }
   }
-  async function tick() {
-    for (const t of s.timers) {
-      if (!t.enabled || t.next > now() || t.status === '运行中') continue
-      if (s.policies.timer === 'deny') continue
-      t.last = now()
-      t.next = nextTime(t.next, t.repeat, t.last)
-      t.enabled = !!t.next
-      t.status = '运行中'
-      save()
-      try {
-        const result = t.ai ? (await complete(active(), [{ role: 'user', content: t.text }])).reply : t.text
-        message(
-          'event',
-          (t.ai ? L('计划结果 · ', 'Scheduled result · ') : L('提醒 · ', 'Reminder · ')) + result,
-        )
-        t.status = '已执行'
-      } catch (e) {
-        t.status = '失败 · ' + e.message
-        message('event', t.text + L(' · 失败 · ', ' · Failed · ') + localError(language(), e.message))
-      }
-      save()
-      notify(t.status === '已执行' ? 'T' : 'F')
+  async function runTimer(t, prior) {
+    const at = now()
+    if (prior) prior.retryable = false
+    const run = {
+      id: id(),
+      at,
+      slot: prior?.slot ?? t.next,
+      status: 'running',
+      attempt: (prior?.attempt || 0) + 1,
     }
+    t.history = [run, ...(t.history || [])].slice(0, 30)
+    t.last = at
+    delete t.retryAt
+    if (!prior) {
+      t.next = nextTime(t.next, t.repeat, at)
+      t.enabled = !!t.next
+    }
+    t.status = '运行中'
+    save()
+    try {
+      const result = t.ai ? (await complete(active(), [{ role: 'user', content: t.text }])).reply : t.text
+      message(
+        'event',
+        (t.ai ? L('计划结果 · ', 'Scheduled result · ') : L('提醒 · ', 'Reminder · ')) + result,
+        { timerRun: run.id },
+      )
+      t.status = '已执行'
+      run.status = 'done'
+    } catch (e) {
+      run.status = 'failed'
+      run.note = localError(language(), e.message)
+      run.retryable = true
+      if (e.retry && run.attempt === 1) {
+        t.retryAt = now() + 60000
+        t.status = '待重试'
+      } else {
+        t.status = '失败 · ' + run.note
+        message('event', t.text + L(' · 失败 · ', ' · Failed · ') + run.note)
+      }
+    }
+    run.end = now()
+    save()
+    if (!t.retryAt) notify(run.status === 'done' ? 'T' : 'F')
+  }
+  async function tick() {
+    if (s.policies.timer === 'deny') return
+    const due = s.timers.filter(
+      (t) => t.status !== '运行中' && (t.retryAt != null ? t.retryAt <= now() : t.enabled && t.next <= now()),
+    )
+    await Promise.all(due.map((t) => runTimer(t, t.retryAt != null ? t.history[0] : null)))
   }
   return {
     language,

@@ -22,7 +22,7 @@ const when = (at) =>
       })
     : '—'
 const local = (at) =>
-  at ? new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
+  at ? new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 19) : ''
 const names = {
   chat: L('主会话', 'Main chat'),
   todos: L('待我处理', 'To-do'),
@@ -249,8 +249,9 @@ function list() {
         const todo = page === 'todos',
           timer = page === 'timers'
         return `<div class="card"><div class="line">${todo ? `<input aria-label="${L('完成', 'Complete')}" type="checkbox" data-toggle="${r.id}" ${r.done ? 'checked' : ''}>` : ''}<div class="pre ${r.done ? 'done' : ''}">${esc(r.text)}</div></div>
-    <div class="actions">${todo ? tag({ high: L('优先', 'High'), normal: L('普通', 'Normal'), low: L('稍后', 'Later') }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', L('派发任务', 'Assign task'), r.id) : '') : timer ? tag({ once: L('单次', 'Once'), daily: L('每天', 'Daily'), weekly: L('每周', 'Weekly') }[r.repeat]) + tag(r.ai ? L('模型指令', 'Model prompt') : L('提醒', 'Reminder')) + '<small>' + esc(english ? { 已结束: 'Ended', 已暂停: 'Paused', 运行中: 'Running', 待执行: 'Scheduled', 已执行: 'Completed', 上次运行中断: 'Interrupted' }[r.status] || r.status.replace(/^失败/, 'Failed') : r.status) + (r.next ? L(' · 下次 ', ' · Next ') + when(r.next) : '') + (r.last ? L(' · 最近 ', ' · Last ') + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? L('取消置顶', 'Unpin') : L('置顶', 'Pin'), r.id) + tag(r.enabled ? L('已启用', 'Enabled') : L('已停用', 'Disabled'))}
-    <div class="spacer"></div>${!todo && (!timer || r.next) ? btn('toggle', r.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), r.id) : ''}${!timer ? btn('edit', L('编辑', 'Edit'), r.id) : ''}${btn('remove', L('删除', 'Delete'), r.id, 'flat danger')}</div></div>`
+    <div class="actions">${todo ? tag({ high: L('优先', 'High'), normal: L('普通', 'Normal'), low: L('稍后', 'Later') }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', L('派发任务', 'Assign task'), r.id) : '') : timer ? tag({ once: L('单次', 'Once'), daily: L('每天', 'Daily'), weekly: L('每周', 'Weekly') }[r.repeat]) + tag(r.ai ? L('模型指令', 'Model prompt') : L('提醒', 'Reminder')) + '<small>' + esc(english ? { 已结束: 'Ended', 已暂停: 'Paused', 运行中: 'Running', 待执行: 'Scheduled', 已执行: 'Completed', 上次运行中断: 'Interrupted', 待重试: 'Retry pending' }[r.status] || r.status.replace(/^失败/, 'Failed') : r.status) + (r.retryAt ? ' · ' + when(r.retryAt) : '') + (r.next ? L(' · 下次 ', ' · Next ') + when(r.next) : '') + (r.last ? L(' · 最近 ', ' · Last ') + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? L('取消置顶', 'Unpin') : L('置顶', 'Pin'), r.id) + tag(r.enabled ? L('已启用', 'Enabled') : L('已停用', 'Disabled'))}
+    <div class="spacer"></div>${timer && r.history?.[0]?.retryable ? btn('retryTimer', L('重试', 'Retry'), r.id) : ''}${!todo && (!timer || r.next || r.retryAt) ? btn('toggle', r.retryAt ? L('停止重试', 'Cancel retry') : r.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), r.id) : ''}${!timer ? btn('edit', L('编辑', 'Edit'), r.id) : ''}${btn('remove', L('删除', 'Delete'), r.id, 'flat danger')}</div>
+     ${timer && r.history?.length ? `<details><summary>${L('执行历史', 'Run history')} · ${r.history.length}</summary>${r.history.map((h) => '<p>' + when(h.at) + ' · ' + esc(h.status) + ' · ' + esc(h.note || '') + '</p>').join('')}</details>` : ''}</div>`
       })
       .join('') +
     (rows.length ? '' : empty(L('暂无', 'No ') + names[page]))
@@ -594,7 +595,7 @@ function edit(list, r = {}) {
           'at',
           local(r.next || Date.now() + 600000),
           'datetime-local',
-          'required',
+          'required step="1"',
         ) +
         select(
           L('重复', 'Repeat'),
@@ -623,7 +624,14 @@ function edit(list, r = {}) {
               low: L('稍后', 'Later'),
             },
             r.priority || 'auto',
-          ) + input(L('截止时间（可选）', 'Due date (optional)'), 'at', local(r.due), 'datetime-local')
+          ) +
+          input(
+            L('截止时间（可选）', 'Due date (optional)'),
+            'at',
+            local(r.due),
+            'datetime-local',
+            'step="1"',
+          )
         : ''),
     async (p) => {
       await act(list, {
@@ -957,6 +965,8 @@ async function click(a, k) {
     case 'remember':
     case 'todoFrom':
       return edit(a === 'remember' ? 'memory' : 'todos', { text: msg.content.slice(0, 2000) })
+    case 'retryTimer':
+      return act(a, { id: k, run: s.timers.find((t) => t.id === k).history[0].id })
     case 'toggle':
       return act('toggle', { list: page, id: k })
     case 'remove':

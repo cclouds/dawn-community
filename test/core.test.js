@@ -345,3 +345,32 @@ test('portable restore validates before writing, keeps credentials and pauses ti
     (e) => !!e.ticket,
   )
 })
+test('timer retries transient failures once after a minute across restart', async (t) => {
+  const home = temp(t)
+  let at = 100,
+    requests = 0
+  const url = await serve(t, (req, res) => {
+    if (++requests === 1) {
+      res.writeHead(503)
+      return res.end('{}')
+    }
+    res.end('data: {"choices":[{"delta":{"content":"complete"}}]}\n\n')
+  })
+  const app = engine(home, { now: () => at })
+  await app.action({ ...model, url })
+  await approved(app, { op: 'schedule', next: 101, repeat: 'once', ai: true, text: 'test' })
+  at = 101
+  await app.tick()
+  assert.equal(app.state().timers[0].retryAt, 60101)
+  const other = engine(home, { now: () => at })
+  await other.tick()
+  assert.equal(requests, 1)
+  at = 60101
+  await Promise.all([other.tick(), other.tick()])
+  assert.equal(requests, 2)
+  assert.deepEqual(
+    other.state().timers[0].history.map((h) => h.status),
+    ['done', 'failed'],
+  )
+  assert.equal(other.state().messages.length, 1)
+})

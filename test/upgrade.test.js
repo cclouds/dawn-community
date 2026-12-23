@@ -95,3 +95,42 @@ test('denied Keychain migration keeps original; successful migration removes cre
   assert.ok(app.state().hasToken)
   assert.doesNotMatch(redact('Authorization: Bearer private-key-421 password=123'), /private|123/)
 })
+import { priority, plan } from '../web/planner.js'
+test('invalid clock values and missing reminder text are rejected', () => {
+  const now = +new Date(2026, 0, 1, 8, 0, 1)
+  for (const input of ['明天上午9点60分 例会', '每天9点半', '明天下午2点30分', '明天 12:01'])
+    assert.equal(plan(input, now), undefined, input)
+  assert.equal(plan('10分钟后 喝水', now).next, now + 600000)
+  assert.equal(priority('不紧急，稍后再看'), 'low')
+})
+test('interrupted local run recovers once; ambiguous AI run waits for explicit retry', async (t) => {
+  const home = temp(t)
+  const data = legacy([])
+  for (const ai of [false, true])
+    data.timers.push({
+      id: crypto.randomUUID(),
+      text: 'r',
+      ai,
+      status: '运行中',
+      last: 10,
+      next: 0,
+      enabled: false,
+      repeat: 'once',
+    })
+  writeFileSync(join(home, 'community.json'), JSON.stringify(data))
+  const app = engine(home)
+  await Promise.all([app.tick(), app.tick()])
+  const other = engine(home)
+  await other.tick()
+  const s = other.state()
+  assert.equal(s.messages.length, 2)
+  assert.equal(s.timers[0].history[0].status, 'done')
+  const timer = s.timers[1]
+  assert.equal(timer.history[0].retryable, true)
+  const request = { op: 'retryTimer', id: timer.id, run: timer.history[0].id }
+  await assert.rejects(other.action(request), (e) => !!e.ticket)
+  await other.action({ op: 'policy', name: 'timer', mode: 'allow' })
+  await other.action(request)
+  await assert.rejects(other.action(request))
+  assert.equal(timer.history[0].status, 'failed')
+})

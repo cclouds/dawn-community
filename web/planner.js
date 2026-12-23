@@ -23,6 +23,7 @@ export function recall(memory, input) {
     .slice(0, 6000)
 }
 export function priority(text) {
+  if (/不紧急|不优先|不着急|\bnot urgent\b/i.test(text)) return 'low'
   return /紧急|优先|尽快|\b(urgent|asap)\b/i.test(text)
     ? 'high'
     : /不急|有空|\blater\b/i.test(text)
@@ -50,10 +51,10 @@ export function plan(value, now = Date.now()) {
   const relative = s.match(/^(?:in\s+)?(\d+)\s*(分钟后|小时后|minutes?\b|hours?\b)\s*(.+)$/i)
   if (relative && +relative[1] > 0 && +relative[1] <= 10000) {
     const at = now + Number(relative[1]) * 60000 * (/小时|hour/i.test(relative[2]) ? 60 : 1)
-    return { next: Math.ceil(at / 60000) * 60000, repeat: 'once', text: relative[3].trim() }
+    return { next: at, repeat: 'once', text: relative[3].trim() }
   }
   const m = s.match(
-    /^(今天|明天|后天|每天|每周[一二三四五六日天]|today|tomorrow|daily|every (?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*(?:at\s*)?(上午|下午|早上|晚上|中午)?\s*(\d{1,2})(?:[:：](\d{2})|点(?:(半)|([0-5]?\d)分?)?)\s*[,，]?\s*(.+)$/i,
+    /^(今天|明天|后天|每天|每周[一二三四五六日天]|today|tomorrow|daily|every (?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*(?:at\s*)?(上午|下午|早上|晚上|中午)?\s*(\d{1,2})(?:[:：](\d{2})|点(?:(半)|(\d{1,2})分?)?)(?![半分\d])\s*[,，]?\s*([^，,\s].*)$/i,
   )
   if (!m || !m[7].trim()) return
   const day = m[1].toLowerCase()
