@@ -285,14 +285,16 @@ function jobs() {
 function github() {
   const current = s.repos.find((r) => r.repo === repo) || s.repos[0]
   repo = current?.repo || ''
-  const items = current?.items.filter((i) => i.kind === tab) || []
+  const items =
+    current?.items.filter((i) => (tab === 'watched' ? i.watched : i.kind === tab && i.state !== 'closed')) ||
+    []
   return (
-    `<div class="bar"><select class="pick" id="repos">${s.repos.map((r) => opt(r.repo, r.repo, repo)).join('') || '<option>未添加仓库</option>'}</select><div class="actions">${repo ? btn('sync', '同步') : ''}${btn('addRepo', '＋ 添加仓库', '', 'primary')}</div></div>
-  <div class="bar"><div class="row">${['PR', 'Issue'].map((t) => btn('tab', t, t, t === tab ? 'on' : '')).join('')}</div><small>${current ? '同步于 ' + when(current.at) + ' · 各接口最近 50 条开放记录' : '公开仓库无需 Token'}</small></div>` +
+    `<div class="bar"><select class="pick" id="repos">${s.repos.map((r) => opt(r.repo, r.repo, repo)).join('') || '<option>未添加仓库</option>'}</select><div class="actions">${repo ? btn('sync', '同步') + btn('syncAll', '全部同步') + btn('removeRepo', '移除') : ''}${btn('addRepo', '＋ 添加仓库', '', 'primary')}</div></div>
+  <div class="bar"><div class="row">${['PR', 'Issue', 'watched'].map((t) => btn('tab', t === 'watched' ? '关注' : t, t, t === tab ? 'on' : '')).join('')}</div><small>${current ? '同步于 ' + when(current.at) + ' · 各接口最近 50 条开放记录' : '公开仓库无需 Token'}</small></div>` +
     items
       .map((i) => {
         const r = s.reviews.find((r) => r.repo === repo && r.number === i.number && r.sha === i.sha)
-        return `<div class="card"><div class="line">${tag('#' + i.number)}<strong><a target="_blank" rel="noreferrer" href="https://github.com/${repo}/${i.sha ? 'pull' : 'issues'}/${i.number}">${esc(i.title)} ↗</a></strong><small>${esc(i.author)}</small></div>
+        return `<div class="card"><div class="line">${tag('#' + i.number)}<strong><a target="_blank" rel="noreferrer" href="https://github.com/${repo}/${i.sha ? 'pull' : 'issues'}/${i.number}">${esc(i.title)} ↗</a></strong><small>${esc(i.author)}</small>${i.sha ? '' : tag(i.state === 'closed' ? '已关闭' : '开放') + tag((i.comments || 0) + ' 条评论') + btn('watch', i.watched ? '取消关注' : '关注 Issue', i.number)}</div>
     ${i.body ? '<details><summary>描述</summary><p class="pre">' + esc(i.body) + '</p></details>' : ''}
     <div class="actions">${btn('issueTodo', '转为待办', i.number)}${btn('issueJob', '派发任务', i.number)}${i.sha ? btn('review', 'D 评审 PR', i.number) : ''}</div>
     ${r ? `<p>${r.published ? '已发布' : '本地草稿'} · ${r.files} 个文件，跳过 ${r.skipped} 个 · 最多获取前 100 个文件</p><textarea rows="7" id="review-${i.number}" ${r.published ? 'readonly' : ''}>${esc(edits.get(repo + ':' + i.number + ':' + i.sha) ?? r.content)}</textarea>${r.published ? '' : btn('publish', '发布评论', i.number)}` : ''}</div>`
@@ -730,11 +732,24 @@ async function click(a, k) {
         input('owner/repo', 'repo', '', 'text', 'required placeholder="owner/repo"'),
         async (p) => {
           await act('sync', p)
-          repo = p.repo.trim()
+          repo = s.repos.find((r) => r.repo.toLowerCase() === p.repo.trim().toLowerCase())?.repo
           render(true)
         },
         '同步',
       )
+    case 'watch':
+      return act(a, ref)
+    case 'removeRepo': {
+      const target = repo
+      if (await confirmIt('移除本地仓库记录、关注与评审草稿？GitHub 上的仓库保留。 ' + target))
+        return act(a, { repo: target })
+      return
+    }
+    case 'syncAll': {
+      const { failed } = await api({ op: a })
+      await refresh(true)
+      return toast(failed.length ? '同步失败 · ' + failed.join(', ') : '全部同步完成')
+    }
     case 'sync':
       return act(a, { repo })
     case 'tab':

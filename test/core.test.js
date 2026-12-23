@@ -267,3 +267,27 @@ test('desktop alerts use status codes and do not repeat after restart', async (t
   assert.deepEqual(alerts, ['T'])
   assert.equal(open().state().messages[0].thread, 'main')
 })
+test('watched issues survive paging, closure and partial sync failure', async (t) => {
+  let closed = false
+  const ghBase = await serve(t, (req, res) => {
+    if (closed && req.url.includes('/a/b/')) {
+      res.writeHead(503)
+      return res.end('{}')
+    }
+    const issue = { number: 9, title: 'Test', state: closed ? 'closed' : 'open' }
+    res.end(
+      JSON.stringify(req.url.endsWith('/9') ? issue : !closed && req.url.includes('issues') ? [issue] : []),
+    )
+  })
+  const app = engine(temp(t), { ghBase })
+  const repo = 'test/issues'
+  for (const name of [repo, 'a/b']) await app.action({ op: 'sync', repo: name })
+  await app.action({ op: 'watch', repo, number: 9 })
+  closed = true
+  const n = app.state().messages.length
+  for (let i = 0; i < 2; i++) assert.deepEqual((await app.action({ op: 'syncAll' })).failed, ['a/b'])
+  assert.equal(app.state().messages.length, n + 1)
+  assert.equal(app.state().repos[1].items[0].state, 'closed')
+  await app.action({ op: 'removeRepo', repo })
+  assert.equal(app.state().repos.length, 1)
+})
