@@ -264,6 +264,18 @@ const policyNames = {
   comment: '发布 GitHub 评论',
   timer: '创建定时任务',
 }
+function metrics(m) {
+  const stats = s.usage[m.id],
+    backup = s.models.find((x) => x.id === m.fallback)
+  const info = backup ? '<p>故障切换 → ' + esc(backup.name) + ' · ' + esc(backup.model) + '</p>' : ''
+  if (!stats?.last) return info
+  const last = stats.last
+  return (
+    info +
+    `<p>累计 ${stats.calls} 次 · 成功 ${stats.success} 次 · ${stats.reported ? stats.tokens.toLocaleString() + ' tokens（' + stats.reported + ' 次上报）' : '未上报用量'}</p>
+ <div class="row health">${tag(last.ok ? '连接成功' : last.http ? 'HTTP ' + last.http : '未完成', last.ok ? 'green' : 'warn')}<small>${when(last.at)} · ${last.first != null ? '首字 ' + last.first + ' ms · ' : ''}总计 ${last.elapsed} ms　${esc(last.hint)}</small></div>`
+  )
+}
 function settings() {
   return (
     `<div class="settings"><h2>外观</h2><div class="card row">主题<div class="spacer"></div><select id="theme" aria-label="主题">${[
@@ -278,7 +290,7 @@ function settings() {
     (s.models
       .map(
         (m) =>
-          `<div class="card"><div class="row"><strong>${esc(m.name)}</strong>${tag(m.model)}${s.active === m.id ? tag('默认', 'green') : ''}</div><p>${esc(m.url)} · ${esc(m.proxy)} · ${m.hasKey ? '已设置 Key' : '无 Key'}</p><div class="actions">${btn('probe', '测试连接', m.id)}${s.active !== m.id ? btn('activate', '设为默认', m.id) : ''}${btn('editModel', '编辑', m.id)}${btn('removeModel', '删除', m.id, 'flat danger')}</div></div>`,
+          `<div class="card"><div class="row"><strong>${esc(m.name)}</strong>${tag(m.model)}${s.active === m.id ? tag('默认', 'green') : ''}</div><p>${esc(m.url)} · ${esc(m.proxy)} · ${m.hasKey ? '已设置 Key' : '无 Key'}</p>${metrics(m)}<div class="actions">${btn('probe', '测试连接', m.id)}${s.active !== m.id ? btn('activate', '设为默认', m.id) : ''}${btn('editModel', '编辑', m.id)}${btn('removeModel', '删除', m.id, 'flat danger')}</div></div>`,
       )
       .join('') || '<div class="card">支持 OpenAI、Gemini、百炼和本地兼容接口。</div>') +
     `<h2>权限管理</h2><div class="card">${Object.entries(s.policies)
@@ -412,6 +424,8 @@ const templates = {
   openai: ['OpenAI', 'responses', 'https://api.openai.com/v1', 'gpt-4.1-mini'],
   gemini: ['Gemini', 'gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini-2.5-flash'],
   bailian: ['百炼', 'chat', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+  deepseek: ['DeepSeek', 'chat', 'https://api.deepseek.com/v1', 'deepseek-chat'],
+  studio: ['LM Studio', 'chat', 'http://127.0.0.1:1234/v1', ''],
   local: ['本地模型', 'chat', 'http://127.0.0.1:11434/v1', 'qwen3:8b'],
 }
 function model(m = {}) {
@@ -452,11 +466,30 @@ function model(m = {}) {
         'text',
         'placeholder="http://127.0.0.1:7890"',
       ) +
+      select(
+        '对话与 AI 定时任务的备用模型',
+        'fallback',
+        {
+          '': '关闭',
+          ...Object.fromEntries(
+            s.models
+              .filter((x) => x.id !== m.id)
+              .map((x) => [x.id, x.name + ' · ' + x.model + ' · ' + x.url]),
+          ),
+        },
+        m.fallback,
+      ) +
+      '<small>启用后，首字前网络故障、超时、限流或服务异常时，会将本次完整请求（含记忆和附件）发送给备用模型一次。评审和连接检测不切换。</small>' +
+      '<label id="usageOption"><input type="checkbox" name="usage" ' +
+      (m.usage ? 'checked' : '') +
+      '> 请求流式用量统计（需接口支持）</label>' +
       '<small>凭据存于本地用户专属文件，未加密。保存后设为默认模型。</small>',
     (p) => act('model', { ...p, id: m.id, proxy: p.mode === 'custom' ? p.proxy : p.mode }),
     '保存并使用',
   )
   const f = form.elements
+  f.type.onchange = () => ($('#usageOption').hidden = f.type.value !== 'chat')
+  f.type.onchange()
   f.mode.onchange = () => (f.proxy.parentElement.hidden = f.mode.value !== 'custom')
   f.mode.onchange()
   if (!m.id) {
@@ -464,6 +497,8 @@ function model(m = {}) {
       const [n, t, u, a] = templates[f.preset.value]
       f.namedItem('name').value = n
       f.type.value = t
+      f.type.onchange()
+      f.usage.checked = ['bailian', 'deepseek'].includes(f.preset.value)
       f.url.value = u
       f.model.value = a
       f.key.value = ''
@@ -588,7 +623,12 @@ async function click(a, k) {
     case 'cancel':
       return act(a, { id: k })
     case 'probe':
-      return toast('连接成功 · ' + (await act('probe', { id: k })).answer.slice(0, 100))
+      try {
+        return toast('连接成功 · ' + (await act('probe', { id: k })).answer.slice(0, 100))
+      } catch (error) {
+        await refresh(true)
+        throw error
+      }
     case 'add':
       return edit(page)
     case 'edit':

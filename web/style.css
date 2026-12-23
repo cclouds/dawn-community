@@ -641,3 +641,13 @@ header strong,
   outline-offset: 6px;
   border-radius: 8px;
 }
+.health {
+  margin: 8px 0;
+}
+.settings p {
+  overflow-wrap: anywhere;
+}
+dialog {
+  max-height: 90vh;
+  overflow: auto;
+}

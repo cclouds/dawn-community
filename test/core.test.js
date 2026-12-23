@@ -207,3 +207,40 @@ test('thread boundaries, transient documents and multimodal provider formats', a
   assert.equal(state.messages.length, 2)
   assert.equal(state.threads.length, 1)
 })
+
+test('fallback only before output, separate diagnostics and reported usage', async (t) => {
+  const home = temp(t),
+    app = engine(home)
+  let status = 503,
+    count = 0
+  const url = await serve(t, (req, res, b) => {
+    if (b.model === 'primary') {
+      if (status === 200)
+        return res.end('data: {"choices":[{"delta":{"content":"partial"}}]}\n\ndata: {"error":true}\n\n')
+      return res.writeHead(status).end('{"error":{"message":"fake-secret"}}')
+    }
+    count++
+    assert.equal(b.stream_options.include_usage, true)
+    res.end(
+      'data: {"choices":[{"delta":{"content":"recovered"}}]}\n\ndata: {"usage":{"total_tokens":32}}\n\n',
+    )
+  })
+  await app.action({ ...model, url, usage: true })
+  const backup = app.state().active
+  await app.action({ ...model, url, model: 'primary', fallback: backup })
+  const primary = app.state().active
+  for (status of [503, 429, 401, 200]) await app.action({ op: 'chat', text: 'test' })
+  assert.equal(count, 2)
+  assert.equal(app.state().active, primary)
+  assert.match(app.state().messages[1].model, /备用/)
+  await assert.rejects(app.action({ op: 'probe', id: primary }))
+  status = 503
+  await assert.rejects(app.action({ op: 'probe', id: primary }), /503/)
+  assert.equal(count, 2)
+  assert.ok(!JSON.stringify(app.state()).includes('fake-secret'))
+  const stats = engine(home).state().usage
+  assert.equal(stats[primary].last.http, 503)
+  assert.equal(stats[backup].tokens, 64)
+  await app.action({ op: 'removeModel', id: backup })
+  assert.equal(app.state().models[0].fallback, '')
+})

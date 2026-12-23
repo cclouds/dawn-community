@@ -3,7 +3,8 @@ import { randomUUID as id } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { commands, executable, repository, execute } from './agents.js'
-import { endpoint, proxy, generate, github } from './network.js'
+import { requestModel } from './services.js'
+import { endpoint, proxy, github } from './network.js'
 
 export function nextTime(at, repeat, now) {
   if (repeat === 'once') return 0
@@ -44,6 +45,7 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
       }
   s.threads ??= [{ id: 'main', title: '主会话' }]
   for (const row of s.messages) row.thread ??= 'main'
+  s.usage ??= {}
   const running = new Map(),
     tickets = new Map()
   let chat,
@@ -99,10 +101,29 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
     check(s.active, '请先在设置中添加模型')
     return get(s.models, s.active)
   }
-  function ask(m, messages, output, signal) {
-    return generate(m, m.key, messages, output, signal).catch((e) => {
-      throw Error(m.key ? e.message.replaceAll(m.key, '***') : e.message)
-    })
+  async function ask(m, messages, output, signal) {
+    const stats = (s.usage[m.id] ??= { calls: 0, success: 0, reported: 0, tokens: 0 })
+    try {
+      return await requestModel({ ...m }, messages, stats, output, signal)
+    } finally {
+      save()
+    }
+  }
+  async function complete(m, messages, output, signal) {
+    const backup = s.models.find((x) => x.id === m.fallback)
+    try {
+      return { reply: await ask(m, messages, output, signal), model: m.model }
+    } catch (error) {
+      if (
+        !error.retry ||
+        !backup ||
+        !s.models.includes(backup) ||
+        m.fallback !== backup.id ||
+        signal?.aborted
+      )
+        throw error
+      return { reply: await ask(backup, messages, output, signal), model: backup.model + ' · 已切换备用' }
+    }
   }
   const gh = (url, payload) =>
     github(url, s.token, payload, ghBase).catch((e) => {
@@ -182,7 +203,11 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
       const prev = key ? get(s.models, key) : null
       const url = endpoint(text(data.url, 500))
       check(['responses', 'chat', 'gemini'].includes(data.type))
+      if (data.fallback)
+        check(data.fallback !== key && s.models.some((x) => x.id === data.fallback), '请选择其他备用模型')
       const m = {
+        fallback: data.fallback || '',
+        usage: !!data.usage,
         id: key || id(),
         name: text(data.name, 60),
         model: text(data.model, 120),
@@ -191,15 +216,31 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
         proxy: proxy(data.proxy),
         key: data.key?.trim() || (!data.clear && prev?.url === url ? prev.key : ''),
       }
+      if (
+        prev &&
+        (prev.url !== m.url || prev.model !== m.model || prev.type !== m.type || prev.key !== m.key)
+      ) {
+        for (const other of s.models) if (other.fallback === key) other.fallback = ''
+        delete s.usage[key]
+      }
       if (prev) Object.assign(prev, m)
       else s.models.push(m)
       s.active = m.id
     } else if (op === 'activate') s.active = get(s.models, key).id
     else if (op === 'removeModel') {
+      for (const other of s.models) if (other.fallback === key) other.fallback = ''
+      delete s.usage[key]
       s.models = s.models.filter((x) => x.id !== key)
       if (key === s.active) s.active = s.models[0]?.id || ''
     } else if (op === 'probe') {
-      return { answer: await ask(get(s.models, key), [{ role: 'user', content: 'Reply with OK.' }]) }
+      return {
+        answer: await ask(
+          get(s.models, key),
+          [{ role: 'user', content: 'Reply with OK.' }],
+          undefined,
+          AbortSignal.timeout(30000),
+        ),
+      }
     } else if (op === 'stop') chat?.abort()
     else if (op === 'chat') {
       check(!chat, '正在对话')
@@ -228,13 +269,13 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
       chat.thread = thread
       save()
       try {
-        const reply = await ask(
+        const result = await complete(
           m,
           msgs,
           (d) => (partial += d),
           AbortSignal.any([chat.signal, AbortSignal.timeout(1800000)]),
         )
-        message('assistant', reply, { thread, model: m.model })
+        message('assistant', result.reply, { thread, model: result.model })
       } catch (e) {
         message('event', chat.signal.aborted ? '已停止生成' : '调用失败 · ' + e.message, { thread })
       } finally {
@@ -384,7 +425,7 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
       t.status = '运行中'
       save()
       try {
-        const result = t.ai ? await ask(active(), [{ role: 'user', content: t.text }]) : t.text
+        const result = t.ai ? (await complete(active(), [{ role: 'user', content: t.text }])).reply : t.text
         message('event', (t.ai ? '计划结果 · ' : '提醒 · ') + result)
         t.status = '已执行'
       } catch (e) {

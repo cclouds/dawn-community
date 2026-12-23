@@ -77,20 +77,30 @@ async function* bytes(url, headers, body, mode, signal) {
       else if (failure.length < 2048) failure += Buffer.from(chunk).toString()
     }
     const error = await done
-    if (error) throw Error(error)
+    if (error) throw Object.assign(Error(error), { transport: true })
     if (!(status >= 200 && status < 300)) {
       let reason
       try {
         const data = JSON.parse(failure)
         reason = data.error?.message || data.message
       } catch {}
-      throw Error('HTTP ' + status + ' ' + (reason || '请求失败，请检查地址、权限及网络').slice(0, 240))
+      throw Object.assign(
+        Error('HTTP ' + status + ' ' + String(reason || '请求失败，请检查地址、权限及网络').slice(0, 240)),
+        { status },
+      )
     }
   } finally {
     if (proc && proc.exitCode === null) proc.kill()
   }
 }
-export async function generate(model, key, messages, onText, signal = AbortSignal.timeout(1800000)) {
+export async function generate(
+  model,
+  key,
+  messages,
+  onText,
+  signal = AbortSignal.timeout(1800000),
+  tokens = {},
+) {
   messages = withFiles(model.type, messages, messages.at(-1)?.files)
   let url = model.url,
     headers = { 'Content-Type': 'application/json' },
@@ -114,7 +124,12 @@ export async function generate(model, key, messages, onText, signal = AbortSigna
     payload = { model: model.model, input: messages, store: false, stream: true }
   } else {
     url += '/chat/completions'
-    payload = { model: model.model, messages, stream: true }
+    payload = {
+      model: model.model,
+      messages,
+      stream: true,
+      ...(model.usage ? { stream_options: { include_usage: true } } : {}),
+    }
   }
   const source = Readable.from(bytes(url, headers, JSON.stringify(payload), model.proxy, signal), {
     objectMode: false,
@@ -129,6 +144,9 @@ export async function generate(model, key, messages, onText, signal = AbortSigna
       const data = JSON.parse(value)
       if (data.error || data.type === 'response.failed' || data.type === 'response.incomplete')
         throw Error('模型未完成输出，请检查模型和配额')
+      const usage = data.usage ?? data.response?.usage ?? data.usageMetadata
+      const total = usage?.total_tokens ?? usage?.totalTokenCount
+      if (Number.isSafeInteger(total) && total >= 0) tokens.total = total
       const text =
         data.choices?.[0]?.delta?.content ??
         data.candidates?.[0]?.content?.parts
