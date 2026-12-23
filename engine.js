@@ -154,7 +154,10 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
   async function action(data) {
     const { op } = data,
       key = data.id
-    if (op === 'policy') {
+    if (op === 'theme') {
+      check(['light', 'dark', 'system'].includes(data.value))
+      s.theme = data.value
+    } else if (op === 'policy') {
       check(Object.hasOwn(permissions, data.name) && ['ask', 'deny', 'allow'].includes(data.mode))
       s.policies[data.name] = data.mode
     } else if (op === 'model') {

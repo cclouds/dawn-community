@@ -7,6 +7,7 @@
 需要 macOS、Xcode Command Line Tools、Git 和 Node.js 22.19 或更高版本。从项目根目录启动。
 
 ```sh
+npm ci
 npm start
 ```
 

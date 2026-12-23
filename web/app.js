@@ -1,3 +1,4 @@
+import { markdown } from './rich.js'
 const $ = (s) => document.querySelector(s)
 const secret = location.hash.slice(1) || sessionStorage.getItem('session')
 sessionStorage.setItem('session', secret)
@@ -150,7 +151,7 @@ function chat() {
     s.messages
       .map(
         (m) =>
-          `<div class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: '我', assistant: 'D', event: '动态' }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${esc(m.content)}</div><div>${btn('remember', '存入记忆', m.id, 'flat')}${btn('todoFrom', '转为待办', m.id, 'flat')}${m.job ? btn('goJob', '查看任务', m.job, 'flat') : ''}</div></div>`,
+          `<div class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: '我', assistant: 'D', event: '动态' }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div><div>${btn('remember', '存入记忆', m.id, 'flat')}${btn('todoFrom', '转为待办', m.id, 'flat')}${m.job ? btn('goJob', '查看任务', m.job, 'flat') : ''}</div></div>`,
       )
       .join('') +
     (s.busy
@@ -221,7 +222,15 @@ const policyNames = {
 }
 function settings() {
   return (
-    `<div class="settings"><div class="bar"><h2>模型服务</h2>${btn('addModel', '＋ 添加模型', '', 'primary')}</div>` +
+    `<div class="settings"><h2>外观</h2><div class="card row">主题<div class="spacer"></div><select id="theme" aria-label="主题">${[
+      ['system', '跟随系统'],
+      ['light', '浅色'],
+      ['dark', '深色'],
+    ]
+      .map(([v, l]) => opt(v, l, s.theme || 'system'))
+      .join(
+        '',
+      )}</select></div><div class="bar"><h2>模型服务</h2>${btn('addModel', '＋ 添加模型', '', 'primary')}</div>` +
     (s.models
       .map(
         (m) =>
@@ -249,6 +258,7 @@ function settings() {
   )
 }
 function render(scroll = false) {
+  document.documentElement.dataset.theme = s.theme || 'system'
   const old = $('article').scrollTop
   const nav = (k) =>
     btn(
@@ -547,6 +557,7 @@ document.addEventListener('click', async (e) => {
 document.onchange = async (e) => {
   const el = e.target
   try {
+    if (el.id === 'theme') await act('theme', { value: el.value })
     if (el.dataset.policy) await act('policy', { name: el.dataset.policy, mode: el.value })
     if (el.dataset.toggle) await act('toggle', { list: page, id: el.dataset.toggle })
     if (el.id === 'models') await act('activate', { id: el.value })
