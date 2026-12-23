@@ -1,3 +1,4 @@
+import { localError } from './errors.js'
 import http from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { join, dirname } from 'node:path'
@@ -52,9 +53,14 @@ const server = http.createServer(async (req, res) => {
     return res.writeHead(403).end()
   if (files.has(req.url)) {
     const [name, type] = files.get(req.url)
+    const bytes = readFileSync(join(root, 'web', name))
     return res
       .writeHead(200, { 'Content-Type': type + '; charset=utf-8' })
-      .end(readFileSync(join(root, 'web', name)))
+      .end(
+        name === 'index.html' && app.language() === 'en'
+          ? bytes.toString().replace('lang="zh-CN"', 'lang="en"')
+          : bytes,
+      )
   }
   if (req.headers.authorization !== 'Bearer ' + secret) return res.writeHead(403).end()
   res.setHeader('Content-Type', 'application/json')
@@ -81,7 +87,7 @@ const server = http.createServer(async (req, res) => {
     const result = await app.action(JSON.parse(body))
     res.end(JSON.stringify(result || {}))
   } catch (e) {
-    res.writeHead(400).end(JSON.stringify({ error: e.message, ticket: e.ticket }))
+    res.writeHead(400).end(JSON.stringify({ error: localError(app.language(), e.message), ticket: e.ticket }))
   }
 })
 server.listen(0, '127.0.0.1', () => {

@@ -1,5 +1,8 @@
 import { plan, priority, ranked } from './planner.js'
 import { markdown } from './rich.js'
+const english = document.documentElement.lang === 'en'
+const L = (zh, en) => (english ? en : zh)
+window.webkit?.messageHandlers?.language?.postMessage(english ? 'en' : 'zh')
 const $ = (s) => document.querySelector(s)
 const secret = location.hash.slice(1) || sessionStorage.getItem('session')
 sessionStorage.setItem('session', secret)
@@ -11,7 +14,7 @@ const esc = (v) =>
   )
 const when = (at) =>
   at
-    ? new Date(at).toLocaleString('zh-CN', {
+    ? new Date(at).toLocaleString(document.documentElement.lang, {
         month: '2-digit',
         day: '2-digit',
         hour: '2-digit',
@@ -21,13 +24,13 @@ const when = (at) =>
 const local = (at) =>
   at ? new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''
 const names = {
-  chat: '主会话',
-  todos: '待我处理',
-  memory: '长期记忆',
-  timers: '定时任务',
-  jobs: '智能体任务',
+  chat: L('主会话', 'Main chat'),
+  todos: L('待我处理', 'To-do'),
+  memory: L('长期记忆', 'Memory'),
+  timers: L('定时任务', 'Schedules'),
+  jobs: L('智能体任务', 'Agent tasks'),
   github: 'GitHub',
-  settings: '设置',
+  settings: L('设置', 'Settings'),
 }
 const paths = {
   chat: 'M20 11a8 8 0 1 0-14 5l-2 5 6-2a8 8 0 0 0 10-8z M8 11h8 M8 14h4',
@@ -85,10 +88,11 @@ async function api(body, cache = false) {
     body: body ? JSON.stringify(body) : undefined,
   })
   if (res.status === 304) return null
-  if (res.status === 403) throw Error('会话失效，请重新打开社区版')
+  if (res.status === 403)
+    throw Error(L('会话失效，请重新打开社区版', 'Session expired. Reopen Dawn Community.'))
   const data = await res.json()
   if (data.ticket) {
-    if (!(await confirmIt(data.error))) throw Error('已取消')
+    if (!(await confirmIt(data.error))) throw Error(L('已取消', 'Cancelled'))
     return api({ ...body, ticket: data.ticket })
   }
   if (!res.ok) throw Error(data.error)
@@ -99,8 +103,8 @@ async function act(op, fields = {}) {
   await refresh(true)
   return result
 }
-function modal(title, html, submit, label = '保存') {
-  form.innerHTML = `<h2>${esc(title)}</h2>${html}<div class="error"></div><div class="actions"><button type="button" id="close">取消</button><button class="primary" type="submit">${label}</button></div>`
+function modal(title, html, submit, label = L('保存', 'Save')) {
+  form.innerHTML = `<h2>${esc(title)}</h2>${html}<div class="error"></div><div class="actions"><button type="button" id="close">${L('取消', 'Cancel')}</button><button class="primary" type="submit">${label}</button></div>`
   $('#close').onclick = () => dialog.close()
   form.onsubmit = async (e) => {
     e.preventDefault()
@@ -121,11 +125,16 @@ function modal(title, html, submit, label = '保存') {
 }
 function confirmIt(msg) {
   return new Promise((resolve) => {
-    modal('确认操作', `<div class="pre">${esc(msg)}</div>`, () => resolve(true), '确认')
+    modal(
+      L('确认操作', 'Confirm action'),
+      `<div class="pre">${esc(msg)}</div>`,
+      () => resolve(true),
+      L('确认', 'Confirm'),
+    )
     dialog.addEventListener('close', () => resolve(false), { once: true })
   })
 }
-const landscape = `<svg class="land" viewBox="0 0 710 154" role="img" aria-label="晨光中的群山">
+const landscape = `<svg class="land" viewBox="0 0 710 154" role="img" aria-label="${L('晨光中的群山', 'Mountains at dawn')}">
 <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#dedffb"/><stop offset=".66" stop-color="#ffe4cc"/><stop offset="1" stop-color="#ffcc9f"/></linearGradient><linearGradient id="hill"><stop stop-color="#726fa7"/><stop offset="1" stop-color="#9d92cc"/></linearGradient></defs>
 <path fill="url(#sky)" d="M0 0h710v154H0z"/><circle cx="433" cy="88" r="49" fill="#ffedc5" opacity=".48"/><circle cx="433" cy="88" r="35" fill="#fff9dd"/>
 <path fill="#f3beac" d="M0 90Q118 12 228 91T458 99T710 43V154H0Z"/>
@@ -146,10 +155,10 @@ function switchThread(id) {
 }
 function search() {
   modal(
-    '搜索会话和消息',
-    input('关键词', 'query', '', 'search', 'required') + '<div id="hits"></div>',
+    L('搜索会话和消息', 'Search chats and messages'),
+    input(L('关键词', 'Keywords'), 'query', '', 'search', 'required') + '<div id="hits"></div>',
     () => {},
-    '关闭',
+    L('关闭', 'Close'),
   )
   const q = $('#form [name=query]')
   q.oninput = () => {
@@ -173,21 +182,23 @@ function search() {
           )
       }
     }
-    $('#hits').innerHTML = results.join('') || (term ? '未找到消息' : '')
+    $('#hits').innerHTML = results.join('') || (term ? L('未找到消息', 'No messages found') : '')
   }
   q.focus()
 }
 function chat() {
   const rows = s.messages.filter((m) => m.thread === thread)
   if (!rows.length)
-    return `<div class="welcome">${landscape}<h1>今天想从哪里开始？</h1><p>${s.active ? '和 D 对话，或把一件事交给智能体。' : '先连接一个模型，或直接使用本地待办和提醒。'}</p><div class="grid">${[
+    return `<div class="welcome">${landscape}<h1>${L('今天想从哪里开始？', 'Where would you like to start?')}</h1><p>${s.active ? L('和 D 对话，或把一件事交给智能体。', 'Chat with D or delegate a task to an agent.') : L('先连接一个模型，或直接使用本地待办和提醒。', 'Connect a model or start with local tasks and reminders.')}</p><div class="grid">${[
       [
         s.active ? 'memory' : 'settings',
-        s.active ? '查看记忆' : '连接模型',
-        s.active ? '管理 D 记住的内容' : '选择服务商与代理',
+        s.active ? L('查看记忆', 'View memory') : L('连接模型', 'Connect a model'),
+        s.active
+          ? L('管理 D 记住的内容', 'Manage what D remembers')
+          : L('选择服务商与代理', 'Provider and proxy'),
       ],
-      ['jobs', '派发任务', '使用本地代码仓库'],
-      ['github', '查看 GitHub', '同步 Issue 与 PR'],
+      ['jobs', L('派发任务', 'Assign task'), L('使用本地代码仓库', 'Use a local repository')],
+      ['github', L('查看 GitHub', 'Explore GitHub'), L('同步 Issue 与 PR', 'Sync Issue and PR')],
     ]
       .map(([k, title, desc]) => btn('nav', icon(k) + title + '<small>' + desc + '</small>', k))
       .join('')}</div></div>`
@@ -196,11 +207,11 @@ function chat() {
     rows
       .map(
         (m) =>
-          `<div id="msg-${m.id}" class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: '我', assistant: 'D', event: '动态' }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div>${(m.attachments || []).map((n) => tag(n)).join(' ')}<div>${btn('remember', '存入记忆', m.id, 'flat')}${btn('todoFrom', '转为待办', m.id, 'flat')}${m.job ? btn('goJob', '查看任务', m.job, 'flat') : ''}</div></div>`,
+          `<div id="msg-${m.id}" class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: L('我', 'You'), assistant: 'D', event: L('动态', 'Activity') }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div>${(m.attachments || []).map((n) => tag(n)).join(' ')}<div>${btn('remember', L('存入记忆', 'Remember'), m.id, 'flat')}${btn('todoFrom', L('转为待办', 'Create to-do'), m.id, 'flat')}${m.job ? btn('goJob', L('查看任务', 'View task'), m.job, 'flat') : ''}</div></div>`,
       )
       .join('') +
     (s.busyThread === thread
-      ? `<div class="msg"><strong>D</strong><div class="body" id="stream">${esc(s.partial) || '正在生成…'}</div></div>`
+      ? `<div class="msg"><strong>D</strong><div class="body" id="stream">${esc(s.partial) || L('正在生成…', 'Generating…')}</div></div>`
       : '') +
     '</div>'
   )
@@ -213,27 +224,33 @@ function list() {
         ? [...s.memory].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
         : s[page]
   return (
-    `<div class="bar"><p>${{ todos: '验收关联任务后，待办会一起完成。', memory: '按置顶、相关性和时间选取最多 30 条启用的记忆，最多 6000 字符。', timers: '应用运行时检查计划，重开时补执行一次错过的计划。' }[page]}</p>${page === 'timers' ? btn('parse', '自然语言') : page === 'memory' ? '<input id="filterMemory" placeholder="搜索记忆">' : ''}${btn('add', '＋ 新建', '', 'primary')}</div>` +
+    `<div class="bar"><p>${{ todos: L('验收关联任务后，待办会一起完成。', 'Accept a linked task to complete its to-do.'), memory: L('按置顶、相关性和时间选取最多 30 条启用的记忆，最多 6000 字符。', 'Up to 30 enabled memories (6,000 characters), sorted by pin, relevance and recency.'), timers: L('应用运行时检查计划，重开时补执行一次错过的计划。', 'Keep the app running. Missed schedules run once on restart.') }[page]}</p>${page === 'timers' ? btn('parse', L('自然语言', 'Natural language')) : page === 'memory' ? L('<input id="filterMemory" placeholder="搜索记忆">', '<input id="filterMemory" placeholder="Search memory">') : ''}${btn('add', L('＋ 新建', '＋ New'), '', 'primary')}</div>` +
     rows
       .map((r) => {
         const todo = page === 'todos',
           timer = page === 'timers'
-        return `<div class="card"><div class="line">${todo ? `<input aria-label="完成" type="checkbox" data-toggle="${r.id}" ${r.done ? 'checked' : ''}>` : ''}<div class="pre ${r.done ? 'done' : ''}">${esc(r.text)}</div></div>
-    <div class="actions">${todo ? tag({ high: '优先', normal: '普通', low: '稍后' }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', '派发任务', r.id) : '') : timer ? tag({ once: '单次', daily: '每天', weekly: '每周' }[r.repeat]) + tag(r.ai ? '模型指令' : '提醒') + '<small>' + esc(r.status) + (r.next ? ' · 下次 ' + when(r.next) : '') + (r.last ? ' · 最近 ' + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? '取消置顶' : '置顶', r.id) + tag(r.enabled ? '已启用' : '已停用')}
-    <div class="spacer"></div>${!todo && (!timer || r.next) ? btn('toggle', r.enabled ? '停用' : '启用', r.id) : ''}${!timer ? btn('edit', '编辑', r.id) : ''}${btn('remove', '删除', r.id, 'flat danger')}</div></div>`
+        return `<div class="card"><div class="line">${todo ? `<input aria-label="${L('完成', 'Complete')}" type="checkbox" data-toggle="${r.id}" ${r.done ? 'checked' : ''}>` : ''}<div class="pre ${r.done ? 'done' : ''}">${esc(r.text)}</div></div>
+    <div class="actions">${todo ? tag({ high: L('优先', 'High'), normal: L('普通', 'Normal'), low: L('稍后', 'Later') }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', L('派发任务', 'Assign task'), r.id) : '') : timer ? tag({ once: L('单次', 'Once'), daily: L('每天', 'Daily'), weekly: L('每周', 'Weekly') }[r.repeat]) + tag(r.ai ? L('模型指令', 'Model prompt') : L('提醒', 'Reminder')) + '<small>' + esc(english ? { 已结束: 'Ended', 已暂停: 'Paused', 运行中: 'Running', 待执行: 'Scheduled', 已执行: 'Completed', 上次运行中断: 'Interrupted' }[r.status] || r.status.replace(/^失败/, 'Failed') : r.status) + (r.next ? L(' · 下次 ', ' · Next ') + when(r.next) : '') + (r.last ? L(' · 最近 ', ' · Last ') + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? L('取消置顶', 'Unpin') : L('置顶', 'Pin'), r.id) + tag(r.enabled ? L('已启用', 'Enabled') : L('已停用', 'Disabled'))}
+    <div class="spacer"></div>${!todo && (!timer || r.next) ? btn('toggle', r.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), r.id) : ''}${!timer ? btn('edit', L('编辑', 'Edit'), r.id) : ''}${btn('remove', L('删除', 'Delete'), r.id, 'flat danger')}</div></div>`
       })
       .join('') +
-    (rows.length ? '' : empty('暂无' + names[page]))
+    (rows.length ? '' : empty(L('暂无', 'No ') + names[page]))
   )
 }
 function changes(j) {
-  if (!j.diff) return j.status === 'review' ? '<small>本轮没有文件变更</small>' : ''
+  if (!j.diff)
+    return j.status === 'review' ? L('<small>本轮没有文件变更</small>', '<small>No file changes</small>') : ''
   const files = j.diff.split(/(?=^diff --git )/m)
   return (
-    '<details class="changes"><summary>查看变更 · ' +
+    L('<details class="changes"><summary>查看变更 · ', '<details class="changes"><summary>View changes · ') +
     esc(j.summary) +
     '</summary>' +
-    (j.truncated ? '<p>差异过长，仅显示末尾部分，请到副本查看完整修改。</p>' : '') +
+    (j.truncated
+      ? L(
+          '<p>差异过长，仅显示末尾部分，请到副本查看完整修改。</p>',
+          '<p>Only the end of the diff is visible. Open the working copy for the full diff.</p>',
+        )
+      : '') +
     files
       .map((f, i) => {
         const [file, ...lines] = f.split('\n')
@@ -269,23 +286,35 @@ function changes(j) {
 function jobs() {
   return (
     `<div class="bar"><div class="row">${Object.entries(s.tools)
-      .map(([name, path]) => tag(name + (path ? ' · 已找到' : ' · 未安装'), path ? 'green' : 'warn'))
-      .join('')}</div>${btn('newJob', '＋ 派发任务', '', 'primary')}</div>` +
+      .map(([name, path]) =>
+        tag(
+          name + (path ? L(' · 已找到', ' · Available') : L(' · 未安装', ' · Not installed')),
+          path ? 'green' : 'warn',
+        ),
+      )
+      .join('')}</div>${btn('newJob', L('＋ 派发任务', '＋ Assign task'), '', 'primary')}</div>` +
     s.jobs
       .map(
         (
           j,
-        ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ running: '执行中', review: '待验收', done: '已验收', failed: '失败', cancelled: '已取消', interrupted: '中断' }[j.status], j.status === 'failed' ? 'warn' : '')}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>仓库 · ${esc(j.repo)}<br>副本 · ${esc(j.dir)}</p>
-  ${j.rounds?.length ? '<details><summary>历史轮次 · ' + j.rounds.length + '</summary>' + j.rounds.map((r) => '<p>' + when(r.at) + ' · ' + esc(r.status) + ' · ' + esc(r.summary) + '</p><pre>' + esc([r.feedback, r.result].filter(Boolean).join('\n')) + '</pre>').join('') + '</details>' : ''}
-  ${j.feedback ? '<p class="pre">修改意见 · ' + esc(j.feedback) + '</p>' : ''}
-  ${j.base ? tag(j.base.slice(0, 8)) + ' ' + tag('第 ' + (1 + (j.rounds?.length || 0)) + ' 轮') : ''}
+        ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ running: L('执行中', 'Running'), review: L('待验收', 'Awaiting review'), done: L('已验收', 'Accepted'), failed: L('失败', 'Failed'), cancelled: L('已取消', 'Cancelled'), interrupted: L('中断', 'Interrupted') }[j.status], j.status === 'failed' ? 'warn' : '')}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>${L('仓库', 'Repository')} · ${esc(j.repo)}<br>${L('副本', 'Working copy')} · ${esc(j.dir)}</p>
+  ${j.rounds?.length ? L('<details><summary>历史轮次 · ', '<details><summary>Previous rounds · ') + j.rounds.length + '</summary>' + j.rounds.map((r) => '<p>' + when(r.at) + ' · ' + esc(r.status) + ' · ' + esc(r.summary) + '</p><pre>' + esc([r.feedback, r.result].filter(Boolean).join('\n')) + '</pre>').join('') + '</details>' : ''}
+  ${j.feedback ? L('<p class="pre">修改意见 · ', '<p class="pre">Feedback · ') + esc(j.feedback) + '</p>' : ''}
+  ${j.base ? tag(j.base.slice(0, 8)) + ' ' + tag(L('第 ', 'Round ') + (1 + (j.rounds?.length || 0)) + L(' 轮', '  ')) : ''}
   ${j.result ? '<pre>' + esc(j.result) + '</pre>' : ''}
-  <details ${j.status === 'running' ? 'open' : ''}><summary>执行日志</summary><pre id="log-${j.id}">${esc(j.log)}</pre></details>
+  <details ${j.status === 'running' ? 'open' : ''}><summary>${L('执行日志', 'Run log')}</summary><pre id="log-${j.id}">${esc(j.log)}</pre></details>
   ${changes(j)}
-  <div class="actions">${j.status === 'running' ? btn('cancel', '取消执行', j.id) : btn('again', '重新派发', j.id)}${j.base && !['running', 'done'].includes(j.status) ? btn('revise', '继续修改', j.id) : ''}${j.status === 'review' ? btn('accept', '验收完成', j.id, 'primary') : ''}</div></div>`,
+  <div class="actions">${j.status === 'running' ? btn('cancel', L('取消执行', 'Cancel run'), j.id) : btn('again', L('重新派发', 'Start over'), j.id)}${j.base && !['running', 'done'].includes(j.status) ? btn('revise', L('继续修改', 'Request changes'), j.id) : ''}${j.status === 'review' ? btn('accept', L('验收完成', 'Accept'), j.id, 'primary') : ''}</div></div>`,
       )
       .join('') +
-    (s.jobs.length ? '' : empty('选择本地 Git 仓库，交给 Codex、Claude Code 或 Gemini CLI 处理。'))
+    (s.jobs.length
+      ? ''
+      : empty(
+          L(
+            '选择本地 Git 仓库，交给 Codex、Claude Code 或 Gemini CLI 处理。',
+            'Choose a local Git repository for Codex、Claude Code or Gemini CLI to work on.',
+          ),
+        ))
   )
 }
 function github() {
@@ -295,73 +324,103 @@ function github() {
     current?.items.filter((i) => (tab === 'watched' ? i.watched : i.kind === tab && i.state !== 'closed')) ||
     []
   return (
-    `<div class="bar"><select class="pick" id="repos">${s.repos.map((r) => opt(r.repo, r.repo, repo)).join('') || '<option>未添加仓库</option>'}</select><div class="actions">${repo ? btn('sync', '同步') + btn('syncAll', '全部同步') + btn('removeRepo', '移除') : ''}${btn('addRepo', '＋ 添加仓库', '', 'primary')}</div></div>
-  <div class="bar"><div class="row">${['PR', 'Issue', 'watched'].map((t) => btn('tab', t === 'watched' ? '关注' : t, t, t === tab ? 'on' : '')).join('')}</div><small>${current ? '同步于 ' + when(current.at) + ' · 各接口最近 50 条开放记录' : '公开仓库无需 Token'}</small></div>` +
+    `<div class="bar"><select class="pick" id="repos">${s.repos.map((r) => opt(r.repo, r.repo, repo)).join('') || L('<option>未添加仓库</option>', '<option>No repositories</option>')}</select><div class="actions">${repo ? btn('sync', L('同步', 'Sync')) + btn('syncAll', L('全部同步', 'Sync all')) + btn('removeRepo', L('移除', 'Remove')) : ''}${btn('addRepo', L('＋ 添加仓库', '＋ Add repository'), '', 'primary')}</div></div>
+  <div class="bar"><div class="row">${['PR', 'Issue', 'watched'].map((t) => btn('tab', t === 'watched' ? L('关注', 'Watching') : t, t, t === tab ? 'on' : '')).join('')}</div><small>${current ? L('同步于 ', 'Last sync ') + when(current.at) + L(' · 各接口最近 50 条开放记录', ' · First 50 open results per endpoint') : L('公开仓库无需 Token', 'Public access requires no Token')}</small></div>` +
     items
       .map((i) => {
         const r = s.reviews.find((r) => r.repo === repo && r.number === i.number && r.sha === i.sha)
-        return `<div class="card"><div class="line">${tag('#' + i.number)}<strong><a target="_blank" rel="noreferrer" href="https://github.com/${repo}/${i.sha ? 'pull' : 'issues'}/${i.number}">${esc(i.title)} ↗</a></strong><small>${esc(i.author)}</small>${i.sha ? '' : tag(i.state === 'closed' ? '已关闭' : '开放') + tag((i.comments || 0) + ' 条评论') + btn('watch', i.watched ? '取消关注' : '关注 Issue', i.number)}</div>
-    ${i.body ? '<details><summary>描述</summary><p class="pre">' + esc(i.body) + '</p></details>' : ''}
-    <div class="actions">${btn('issueTodo', '转为待办', i.number)}${btn('issueJob', '派发任务', i.number)}${i.sha ? btn('review', 'D 评审 PR', i.number) : ''}</div>
-    ${r ? `<p>${r.published ? '已发布' : '本地草稿'} · ${r.files} 个文件，跳过 ${r.skipped} 个 · 最多获取前 100 个文件</p><textarea rows="7" id="review-${i.number}" ${r.published ? 'readonly' : ''}>${esc(edits.get(repo + ':' + i.number + ':' + i.sha) ?? r.content)}</textarea>${r.published ? '' : btn('publish', '发布评论', i.number)}` : ''}</div>`
+        return `<div class="card"><div class="line">${tag('#' + i.number)}<strong><a target="_blank" rel="noreferrer" href="https://github.com/${repo}/${i.sha ? 'pull' : 'issues'}/${i.number}">${esc(i.title)} ↗</a></strong><small>${esc(i.author)}</small>${i.sha ? '' : tag(i.state === 'closed' ? L('已关闭', 'Closed') : L('开放', 'Open')) + tag((i.comments || 0) + L(' 条评论', ' comments')) + btn('watch', i.watched ? L('取消关注', 'Unwatch') : L('关注 Issue', 'Watching Issue'), i.number)}</div>
+    ${i.body ? L('<details><summary>描述</summary><p class="pre">', '<details><summary>Description</summary><p class="pre">') + esc(i.body) + '</p></details>' : ''}
+    <div class="actions">${btn('issueTodo', L('转为待办', 'Create to-do'), i.number)}${btn('issueJob', L('派发任务', 'Assign task'), i.number)}${i.sha ? btn('review', L('D 评审 PR', 'Review PR'), i.number) : ''}</div>
+    ${r ? `<p>${r.published ? L('已发布', 'Published') : L('本地草稿', 'Local draft')} · ${r.files} ${L('个文件，跳过', 'files, skipped')} ${r.skipped} ${L('个 · 最多获取前 100 个文件', '· first 100 files only')}</p><textarea rows="7" id="review-${i.number}" ${r.published ? 'readonly' : ''}>${esc(edits.get(repo + ':' + i.number + ':' + i.sha) ?? r.content)}</textarea>${r.published ? '' : btn('publish', L('发布评论', 'Post comment'), i.number)}` : ''}</div>`
       })
       .join('') +
-    (items.length ? '' : empty(repo ? '暂无开放的 ' + tab : '输入 owner/repo 同步仓库'))
+    (items.length
+      ? ''
+      : empty(
+          repo
+            ? L('暂无开放的 ', 'No open  ') + tab
+            : L('输入 owner/repo 同步仓库', 'Enter owner/repo to sync'),
+        ))
   )
 }
 const policyNames = {
-  run: '执行智能体任务',
-  review: '将 PR 差异交给模型',
-  comment: '发布 GitHub 评论',
-  timer: '创建定时任务',
+  run: L('执行智能体任务', 'Run agent tasks'),
+  review: L('将 PR 差异交给模型', 'Send PR changes to the model'),
+  comment: L('发布 GitHub 评论', 'Post GitHub comments'),
+  timer: L('创建定时任务', 'Create schedule'),
 }
 function metrics(m) {
   const stats = s.usage[m.id],
     backup = s.models.find((x) => x.id === m.fallback)
-  const info = backup ? '<p>故障切换 → ' + esc(backup.name) + ' · ' + esc(backup.model) + '</p>' : ''
+  const info = backup
+    ? L('<p>故障切换 → ', '<p>Fallback → ') + esc(backup.name) + ' · ' + esc(backup.model) + '</p>'
+    : ''
   if (!stats?.last) return info
   const last = stats.last
   return (
     info +
-    `<p>累计 ${stats.calls} 次 · 成功 ${stats.success} 次 · ${stats.reported ? stats.tokens.toLocaleString() + ' tokens（' + stats.reported + ' 次上报）' : '未上报用量'}</p>
- <div class="row health">${tag(last.ok ? '连接成功' : last.http ? 'HTTP ' + last.http : '未完成', last.ok ? 'green' : 'warn')}<small>${when(last.at)} · ${last.first != null ? '首字 ' + last.first + ' ms · ' : ''}总计 ${last.elapsed} ms　${esc(last.hint)}</small></div>`
+    `<p>${L('累计', 'Total')} ${stats.calls} ${L('次 · 成功', 'calls · successful')} ${stats.success} ${L('次', 'calls')} · ${stats.reported ? stats.tokens.toLocaleString() + ' tokens（' + stats.reported + L(' 次上报）', ' reports)') : L('未上报用量', 'No usage reported')}</p>
+ <div class="row health">${tag(last.ok ? L('连接成功', 'Connected') : last.http ? 'HTTP ' + last.http : L('未完成', 'Incomplete'), last.ok ? 'green' : 'warn')}<small>${when(last.at)} · ${last.first != null ? L('首字 ', 'First token ') + last.first + ' ms · ' : ''}${L('总计', 'Elapsed')} ${last.elapsed} ms　${esc(last.hint)}</small></div>`
   )
+}
+function languagePicker() {
+  return (
+    '<select id="language" aria-label="Language">' +
+    opt('zh', '简体中文', s.language || 'zh') +
+    opt('en', 'English', s.language) +
+    '</select>'
+  )
+}
+function welcome() {
+  if (s.onboarded !== false || page !== 'chat' || thread !== 'main') return ''
+  return `<div class="card"><div class="bar"><strong>${L('欢迎使用', 'Welcome to')} Dawn Community</strong>${languagePicker()}</div>
+ <p>${L('先试试本地待办。连接模型后可对话，启用的记忆会随问题发给模型。执行代码任务前请检查权限。', 'Start with local to-dos. Chat sends enabled memories to your model. Review permissions before running code tasks.')}</p>
+ <div class="actions">${btn('startHere', L('创建首条待办', 'Create first to-do'), 'todos', 'primary')}${btn('startHere', L('设置模型', 'Set up model'), 'settings')}${btn('startHere', L('跳过', 'Skip'))}</div></div>`
 }
 function settings() {
   return (
-    `<div class="settings"><h2>外观</h2><div class="card row">主题<div class="spacer"></div><select id="theme" aria-label="主题">${[
-      ['system', '跟随系统'],
-      ['light', '浅色'],
-      ['dark', '深色'],
+    `<div class="settings"><div class="bar"><h2>${L('外观', 'Appearance')}</h2>${languagePicker()}</div><div class="card row">${L('主题', 'Theme')}<div class="spacer"></div><select id="theme" aria-label="${L('主题', 'Theme')}">${[
+      ['system', L('跟随系统', 'System')],
+      ['light', L('浅色', 'Light')],
+      ['dark', L('深色', 'Dark')],
     ]
       .map(([v, l]) => opt(v, l, s.theme || 'system'))
       .join(
         '',
-      )}</select></div><div class="bar"><h2>模型服务</h2>${btn('addModel', '＋ 添加模型', '', 'primary')}</div>` +
+      )}</select></div><div class="bar"><h2>${L('模型服务', 'Models')}</h2>${btn('addModel', L('＋ 添加模型', '＋ Add model'), '', 'primary')}</div>` +
     (s.models
       .map(
         (m) =>
-          `<div class="card"><div class="row"><strong>${esc(m.name)}</strong>${tag(m.model)}${s.active === m.id ? tag('默认', 'green') : ''}</div><p>${esc(m.url)} · ${esc(m.proxy)} · ${m.hasKey ? '已设置 Key' : '无 Key'}</p>${metrics(m)}<div class="actions">${btn('probe', '测试连接', m.id)}${s.active !== m.id ? btn('activate', '设为默认', m.id) : ''}${btn('editModel', '编辑', m.id)}${btn('removeModel', '删除', m.id, 'flat danger')}</div></div>`,
+          `<div class="card"><div class="row"><strong>${esc(m.name)}</strong>${tag(m.model)}${s.active === m.id ? tag(L('默认', 'Default'), 'green') : ''}</div><p>${esc(m.url)} · ${esc(m.proxy)} · ${m.hasKey ? L('已设置 Key', 'configured Key') : L('无 Key', 'No Key')}</p>${metrics(m)}<div class="actions">${btn('probe', L('测试连接', 'Test connection'), m.id)}${s.active !== m.id ? btn('activate', L('设为默认', 'Set default'), m.id) : ''}${btn('editModel', L('编辑', 'Edit'), m.id)}${btn('removeModel', L('删除', 'Delete'), m.id, 'flat danger')}</div></div>`,
       )
-      .join('') || '<div class="card">支持 OpenAI、Gemini、百炼和本地兼容接口。</div>') +
-    `<h2>权限管理</h2><div class="card">${Object.entries(s.policies)
+      .join('') ||
+      L(
+        '<div class="card">支持 OpenAI、Gemini、百炼和本地兼容接口。</div>',
+        '<div class="card">Supports OpenAI、Gemini、Bailian and compatible local APIs.</div>',
+      )) +
+    `<h2>${L('权限管理', 'Permissions')}</h2><div class="card">${Object.entries(s.policies)
       .map(
         ([k, v]) =>
           `<div class="row">${policyNames[k]}<div class="spacer"></div><select aria-label="${policyNames[k]}" data-policy="${k}">${[
-            ['ask', '每次询问'],
-            ['allow', '自动允许'],
-            ['deny', '禁止'],
+            ['ask', L('每次询问', 'Always ask')],
+            ['allow', L('自动允许', 'Always allow')],
+            ['deny', L('禁止', 'Deny')],
           ]
             .map(([a, b]) => opt(a, b, v))
             .join('')}</select></div>`,
       )
       .join('')}</div>
-    <h2>GitHub</h2><div class="card"><div class="row">${s.hasToken ? 'Token 已设置' : '未设置 Token'}<div class="spacer"></div>${btn('token', '设置 Token')}${s.hasToken ? btn('clearToken', '清除 Token') : ''}</div></div>
-    <h2>智能体 CLI</h2><div class="card">${Object.entries(s.tools)
-      .map(([name, path]) => `<div class="row">${name}<small>${esc(path) || '未安装'}</small></div>`)
+    <h2>GitHub</h2><div class="card"><div class="row">${s.hasToken ? L('Token 已设置', 'Token configured') : L('未设置 Token', 'Token not configured')}<div class="spacer"></div>${btn('token', L('设置 Token', 'Settings Token'))}${s.hasToken ? btn('clearToken', L('清除 Token', 'Clear Token')) : ''}</div></div>
+    <h2>${L('备份与恢复', 'Backup and restore')}</h2><div class="card"><p>${L('明文文件含会话、记忆、待办、定时任务、语言与主题。密钥、仓库、模型和执行记录仅留本机。请妥善保存。', 'Plaintext includes conversations, memories, to-dos, schedules, language and theme. Keys, repositories, models and run history stay on this device. Store securely.')}</p><div class="actions">${btn('backup', L('导出备份', 'Export backup'))}${btn('restore', L('恢复备份', 'Restore backup'))}<input id="restoreFile" hidden type="file" accept=".json"></div></div>
+    <h2>${L('智能体', 'Agent')} CLI</h2><div class="card">${Object.entries(s.tools)
+      .map(
+        ([name, path]) =>
+          `<div class="row">${name}<small>${esc(path) || L('未安装', 'Not installed')}</small></div>`,
+      )
       .join(
         '',
-      )}<p>请在终端完成对应 CLI 的登录。检测到命令只表示文件存在。</p></div><p>Dawn Community · v0.8.0　凭据随数据保存在当前用户专属文件中，未加密。</p></div>`
+      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.12.0　${L('凭据随数据保存在当前用户专属文件中，未加密。', 'Credentials are stored unencrypted in a user-only local file.')}</p></div>`
   )
 }
 function render(scroll = false) {
@@ -381,12 +440,15 @@ function render(scroll = false) {
     )
   $('nav').innerHTML =
     ['chat', 'todos', 'memory', 'timers'].map(nav).join('') +
-    '<small>开发</small>' +
+    L('<small>开发</small>', '<small>Developer</small>') +
     nav('jobs') +
     nav('github') +
-    '<div class="row sessions"><small>对话</small><div class="spacer"></div>' +
-    btn('search', '搜索', '', 'flat') +
-    btn('newThread', '＋ 新会话', '', 'flat') +
+    L(
+      '<div class="row sessions"><small>对话</small><div class="spacer"></div>',
+      '<div class="row sessions"><small>Chats</small><div class="spacer"></div>',
+    ) +
+    btn('search', L('搜索', 'Search'), '', 'flat') +
+    btn('newThread', L('＋ 新会话', '＋ New chat'), '', 'flat') +
     '</div>' +
     s.threads
       .slice(1)
@@ -400,25 +462,35 @@ function render(scroll = false) {
         ),
       )
       .join('')
-  $('footer').innerHTML = nav('settings') + '<div class="status"><i class="dot"></i>本地服务已连接</div>'
+  $('footer').innerHTML =
+    nav('settings') +
+    L(
+      '<div class="status"><i class="dot"></i>本地服务已连接</div>',
+      '<div class="status"><i class="dot"></i>Local service connected</div>',
+    )
   $('header').innerHTML =
     '<strong>' +
-    (page === 'chat' ? esc(s.threads.find((t) => t.id === thread).title) : names[page]) +
+    (page === 'chat'
+      ? thread === 'main'
+        ? names.chat
+        : esc(s.threads.find((t) => t.id === thread).title)
+      : names[page]) +
     '</strong><div class="spacer"></div>' +
     (page === 'chat'
       ? (thread === 'main'
           ? ''
-          : btn('renameThread', '改名') + btn('deleteThread', '删除', '', 'flat danger')) +
+          : btn('renameThread', L('改名', 'Rename')) +
+            btn('deleteThread', L('删除', 'Delete'), '', 'flat danger')) +
         (s.models.length
-          ? `<select id="models" aria-label="默认模型">${s.models.map((m) => opt(m.id, m.name + ' · ' + m.model, s.active)).join('')}</select>`
-          : btn('addModel', '＋ 连接模型')) +
-        (s.messages.some((m) => m.thread === thread) ? btn('clear', '清空', '', 'flat') : '')
+          ? `<select id="models" aria-label="${L('默认模型', 'Default model')}">${s.models.map((m) => opt(m.id, m.name + ' · ' + m.model, s.active)).join('')}</select>`
+          : btn('addModel', L('＋ 连接模型', '＋ Connect a model'))) +
+        (s.messages.some((m) => m.thread === thread) ? btn('clear', L('清空', 'Clear'), '', 'flat') : '')
       : '')
   $('article').innerHTML =
-    '<div class="wrap">' + ({ chat, settings, github, jobs }[page] || list)() + '</div>'
+    '<div class="wrap">' + welcome() + ({ chat, settings, github, jobs }[page] || list)() + '</div>'
   $('#bottom').innerHTML =
     page === 'chat'
-      ? `<div class="compose"><input hidden type="file" multiple id="files"><div id="chips">${files.map((f, i) => btn('dropFile', esc(f.name) + ' ×', i, 'flat')).join('')}</div><textarea id="prompt" placeholder="给 D 发消息…"></textarea><div class="row">${btn('attach', '附件', '', 'flat')}${btn('fromPrompt', '＋ 新建待办', '', 'flat')}<div class="spacer"></div><small>Enter 发送 · Shift ↵ 换行</small>${s.busy ? btn('stop', '停止') : btn('send', icon('up') + '发送', '', 'primary')}</div></div>`
+      ? `<div class="compose"><input hidden type="file" multiple id="files"><div id="chips">${files.map((f, i) => btn('dropFile', esc(f.name) + ' ×', i, 'flat')).join('')}</div><textarea id="prompt" placeholder="${L('给', 'Message')} D ${L('发消息…', '…')}"></textarea><div class="row">${btn('attach', L('附件', 'Attach'), '', 'flat')}${btn('fromPrompt', L('＋ 新建待办', '＋ New to-do'), '', 'flat')}<div class="spacer"></div><small>Enter ${L('发送', 'Send')} · Shift ↵ ${L('换行', 'newline')}</small>${s.busy ? btn('stop', L('停止', 'Stop')) : btn('send', icon('up') + L('发送', 'Send'), '', 'primary')}</div></div>`
       : ''
   if ($('#prompt')) $('#prompt').value = draft
   $('article').scrollTop = scroll ? (page === 'chat' ? $('article').scrollHeight : 0) : old
@@ -448,7 +520,7 @@ async function refresh(force = false) {
     if ($('#stream')) {
       const a = $('article'),
         near = a.scrollHeight - a.scrollTop - a.clientHeight < 80
-      $('#stream').textContent = s.partial || '正在生成…'
+      $('#stream').textContent = s.partial || L('正在生成…', 'Generating…')
       if (near) a.scrollTop = a.scrollHeight
     }
     for (const j of s.jobs) if ($('#log-' + j.id)) $('#log-' + j.id).textContent = j.log
@@ -457,23 +529,43 @@ async function refresh(force = false) {
 function edit(list, r = {}) {
   if (list === 'timers')
     return modal(
-      '新建定时任务',
-      area('提醒内容或模型指令', r.text) +
-        input('首次执行时间', 'at', local(r.next || Date.now() + 600000), 'datetime-local', 'required') +
-        select('重复', 'repeat', { once: '只执行一次', daily: '每天', weekly: '每周' }, r.repeat) +
-        '<label><input type="checkbox" name="ai"> 到点交给默认模型执行</label><small>结果发送到主会话。请保持社区版运行。</small>',
+      L('新建定时任务', 'New schedule'),
+      area(L('提醒内容或模型指令', 'Reminder or model prompt'), r.text) +
+        input(
+          L('首次执行时间', 'First run'),
+          'at',
+          local(r.next || Date.now() + 600000),
+          'datetime-local',
+          'required',
+        ) +
+        select(
+          L('重复', 'Repeat'),
+          'repeat',
+          { once: L('只执行一次', 'Once'), daily: L('每天', 'Daily'), weekly: L('每周', 'Weekly') },
+          r.repeat,
+        ) +
+        L(
+          '<label><input type="checkbox" name="ai"> 到点交给默认模型执行</label><small>结果发送到主会话。请保持社区版运行。</small>',
+          '<label><input type="checkbox" name="ai"> Run with the default model</label><small>Results appear in Main chat. Keep the app running.</small>',
+        ),
       (p) => act('schedule', { ...p, next: +new Date(p.at), ai: !!p.ai }),
     )
   modal(
-    (r.id ? '编辑' : '新建') + (list === 'memory' ? '记忆' : '待办'),
-    area('内容', r.text) +
+    (r.id ? L('编辑', 'Edit ') : L('新建', 'New ')) +
+      (list === 'memory' ? L('记忆', 'memory') : L('待办', 'to-do')),
+    area(L('内容', 'Content'), r.text) +
       (list === 'todos'
         ? select(
-            '优先级',
+            L('优先级', 'Priority'),
             'priority',
-            { auto: '自动推荐', high: '优先', normal: '普通', low: '稍后' },
+            {
+              auto: L('自动推荐', 'Suggest automatically'),
+              high: L('优先', 'High'),
+              normal: L('普通', 'Normal'),
+              low: L('稍后', 'Later'),
+            },
             r.priority || 'auto',
-          ) + input('截止时间（可选）', 'at', local(r.due), 'datetime-local')
+          ) + input(L('截止时间（可选）', 'Due date (optional)'), 'at', local(r.due), 'datetime-local')
         : ''),
     async (p) => {
       await act(list, {
@@ -482,61 +574,76 @@ function edit(list, r = {}) {
         priority: p.priority === 'auto' ? priority(p.text) : p.priority,
         due: +new Date(p.at) || 0,
       })
-      toast('已保存')
+      toast(L('已保存', 'Saved'))
     },
   )
 }
 const templates = {
   openai: ['OpenAI', 'responses', 'https://api.openai.com/v1', 'gpt-4.1-mini'],
   gemini: ['Gemini', 'gemini', 'https://generativelanguage.googleapis.com/v1beta', 'gemini-2.5-flash'],
-  bailian: ['百炼', 'chat', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+  bailian: [L('百炼', 'Bailian'), 'chat', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
   deepseek: ['DeepSeek', 'chat', 'https://api.deepseek.com/v1', 'deepseek-chat'],
   studio: ['LM Studio', 'chat', 'http://127.0.0.1:1234/v1', ''],
-  local: ['本地模型', 'chat', 'http://127.0.0.1:11434/v1', 'qwen3:8b'],
+  local: [L('本地模型', 'Local model'), 'chat', 'http://127.0.0.1:11434/v1', 'qwen3:8b'],
 }
 function model(m = {}) {
   modal(
-    m.id ? '编辑模型' : '添加模型',
+    m.id ? L('编辑模型', 'Edit model') : L('添加模型', 'Add model'),
     (!m.id
-      ? select('快速填入', 'preset', Object.fromEntries(Object.entries(templates).map(([k, v]) => [k, v[0]])))
+      ? select(
+          L('快速填入', 'Preset'),
+          'preset',
+          Object.fromEntries(Object.entries(templates).map(([k, v]) => [k, v[0]])),
+        )
       : '') +
       '<div class="row">' +
-      input('服务名', 'name', m.name) +
+      input(L('服务名', 'Provider'), 'name', m.name) +
       select(
-        '协议',
+        L('协议', 'Protocol'),
         'type',
         { responses: 'OpenAI Responses', chat: 'Chat Completions', gemini: 'Gemini' },
         m.type,
       ) +
       '</div>' +
-      input('API 地址', 'url', m.url, 'url', 'required') +
-      input('模型 ID', 'model', m.model, 'text', 'required') +
+      input(L('API 地址', 'API URL'), 'url', m.url, 'url', 'required') +
+      input(L('模型 ID', 'Model ID'), 'model', m.model, 'text', 'required') +
       input(
-        m.hasKey ? 'API Key · 同地址留空保留' : 'API Key（本地可留空）',
+        m.hasKey
+          ? L('API Key · 同地址留空保留', 'API Key · Leave blank to keep the current key at the same URL')
+          : L('API Key（本地可留空）', 'API Key（optional locally)'),
         'key',
         '',
         'password',
         'autocomplete="off"',
       ) +
-      (m.hasKey ? '<label><input name="clear" type="checkbox"> 清除保存的 Key</label>' : '') +
+      (m.hasKey
+        ? L(
+            '<label><input name="clear" type="checkbox"> 清除保存的 Key</label>',
+            '<label><input name="clear" type="checkbox"> Clear stored Key</label>',
+          )
+        : '') +
       select(
-        '网络',
+        L('网络', 'Network'),
         'mode',
-        { direct: '直连', system: '跟随 macOS 系统代理', custom: '指定代理地址' },
+        {
+          direct: L('直连', 'Direct'),
+          system: L('跟随 macOS 系统代理', 'Use macOS system proxy'),
+          custom: L('指定代理地址', 'Custom proxy'),
+        },
         !m.proxy ? 'direct' : ['direct', 'system'].includes(m.proxy) ? m.proxy : 'custom',
       ) +
       input(
-        '代理地址',
+        L('代理地址', 'Proxy URL'),
         'proxy',
         m.proxy?.includes('://') ? m.proxy : '',
         'text',
         'placeholder="http://127.0.0.1:7890"',
       ) +
       select(
-        '对话与 AI 定时任务的备用模型',
+        L('对话与 AI 定时任务的备用模型', 'Fallback for chat and AI schedules'),
         'fallback',
         {
-          '': '关闭',
+          '': L('关闭', 'Off'),
           ...Object.fromEntries(
             s.models
               .filter((x) => x.id !== m.id)
@@ -545,13 +652,22 @@ function model(m = {}) {
         },
         m.fallback,
       ) +
-      '<small>启用后，首字前网络故障、超时、限流或服务异常时，会将本次完整请求（含记忆和附件）发送给备用模型一次。评审和连接检测不切换。</small>' +
+      L(
+        '<small>启用后，首字前网络故障、超时、限流或服务异常时，会将本次完整请求（含记忆和附件）发送给备用模型一次。评审和连接检测不切换。</small>',
+        '<small>After a network error, timeout, rate limit or service failure before the first token, the full request including memories and attachments is sent once to the fallback. Reviews and connection tests never switch.</small>',
+      ) +
       '<label id="usageOption"><input type="checkbox" name="usage" ' +
       (m.usage ? 'checked' : '') +
-      '> 请求流式用量统计（需接口支持）</label>' +
-      '<small>凭据存于本地用户专属文件，未加密。保存后设为默认模型。</small>',
+      L(
+        '> 请求流式用量统计（需接口支持）</label>',
+        '> Request streaming usage statistics (if supported)</label>',
+      ) +
+      L(
+        '<small>凭据存于本地用户专属文件，未加密。保存后设为默认模型。</small>',
+        '<small>Credentials are stored unencrypted in a user-only file. Saving makes this model the default.</small>',
+      ),
     (p) => act('model', { ...p, id: m.id, proxy: p.mode === 'custom' ? p.proxy : p.mode }),
-    '保存并使用',
+    L('保存并使用', 'Save and use'),
   )
   const f = form.elements
   f.type.onchange = () => ($('#usageOption').hidden = f.type.value !== 'chat')
@@ -574,25 +690,39 @@ function model(m = {}) {
 }
 function job(j = {}) {
   modal(
-    '派发智能体任务',
-    select('智能体', 'agent', { codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI' }, j.agent) +
-      input('本地 Git 仓库', 'repo', j.repo, 'text', 'required placeholder="/绝对路径/仓库"') +
-      area('任务要求', j.text) +
+    L('派发智能体任务', 'Assign agent task'),
+    select(
+      L('智能体', 'Agent'),
+      'agent',
+      { codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI' },
+      j.agent,
+    ) +
+      input(
+        L('本地 Git 仓库', 'Local Git repository'),
+        'repo',
+        j.repo,
+        'text',
+        L('required placeholder="/绝对路径/仓库"', 'required placeholder="/absolute-path/Repository"'),
+      ) +
+      area(L('任务要求', 'Requirements'), j.text) +
       select(
-        '关联待办',
+        L('关联待办', 'Linked to-do'),
         'todo',
         {
-          '': '不关联',
+          '': L('不关联', 'None'),
           ...Object.fromEntries(s.todos.filter((t) => !t.done).map((t) => [t.id, t.text.slice(0, 42)])),
         },
         j.todo,
       ) +
-      '<small>复制已提交版本执行。请仅选择可信仓库，副本不限制 CLI 在系统上的访问权限。验收只更新任务和待办状态。</small>',
+      L(
+        '<small>复制已提交版本执行。请仅选择可信仓库，副本不限制 CLI 在系统上的访问权限。验收只更新任务和待办状态。</small>',
+        '<small>Only committed code is copied. Choose trusted repositories. The copy does not restrict CLI access to your system. Acceptance updates task and to-do status only.</small>',
+      ),
     async (p) => {
       await act('run', p)
       nav('jobs')
     },
-    '开始执行',
+    L('开始执行', 'Run'),
   )
 }
 let sending = false
@@ -600,7 +730,7 @@ async function send() {
   if (sending || s.busy || (!draft.trim() && !files.length)) return
   if (!s.active) return model()
   sending = true
-  const text = draft.trim() ? draft : '请分析附件'
+  const text = draft.trim() ? draft : L('请分析附件', 'Analyze the attachments')
   const sent = files,
     target = thread
   files = []
@@ -629,12 +759,31 @@ async function click(a, k) {
   const ref = item ? { repo, number: item.number, sha: item.sha } : {}
   const issue = item ? repo + ' #' + k + ' ' + item.title : ''
   switch (a) {
+    case 'startHere':
+      await act('welcome')
+      if (k) nav(k)
+      if (k === 'todos') edit(k)
+      return
+    case 'backup': {
+      const raw = JSON.stringify(await api({ op: a }))
+      if (raw.length > 8900000) throw Error(L('备份超过大小上限', 'Backup exceeds size limit'))
+      const native = window.webkit?.messageHandlers?.backup
+      if (native) return native.postMessage(raw)
+      const link = document.createElement('a')
+      link.download = 'Dawn-Community.json'
+      link.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+      return
+    }
+    case 'restore':
+      return $('#restoreFile').click()
     case 'newThread':
     case 'renameThread':
       return modal(
-        a === 'newThread' ? '新会话' : '修改标题',
+        a === 'newThread' ? L('新会话', 'New chat') : L('修改标题', 'Rename chat'),
         input(
-          '标题',
+          L('标题', 'Title'),
           'title',
           a === 'newThread' ? '' : s.threads.find((t) => t.id === thread).title,
           'text',
@@ -646,7 +795,7 @@ async function click(a, k) {
         },
       )
     case 'deleteThread':
-      if (await confirmIt('删除这个会话和全部消息？')) {
+      if (await confirmIt(L('删除这个会话和全部消息？', 'Delete this conversation and its messages?'))) {
         const id = thread
         await act(a, { id })
         drafts.delete(id)
@@ -678,14 +827,20 @@ async function click(a, k) {
     case 'stop':
       return act('stop')
     case 'clear':
-      if (await confirmIt('清空当前会话的所有消息？待办和记忆保留。')) return act('clear', { thread })
+      if (
+        await confirmIt(
+          L('清空当前会话的所有消息？待办和记忆保留。', 'Clear this chat? Memories and to-dos will remain.'),
+        )
+      )
+        return act('clear', { thread })
       return
     case 'addModel':
       return model()
     case 'editModel':
       return model(s.models.find((m) => m.id === k))
     case 'removeModel':
-      if (await confirmIt('删除模型及其凭据？')) return act(a, { id: k })
+      if (await confirmIt(L('删除模型及其凭据？', 'Delete this model and its credentials?')))
+        return act(a, { id: k })
       return
     case 'activate':
     case 'accept':
@@ -693,7 +848,7 @@ async function click(a, k) {
       return act(a, { id: k })
     case 'probe':
       try {
-        return toast('连接成功 · ' + (await act('probe', { id: k })).answer.slice(0, 100))
+        return toast(L('连接成功 · ', 'Connected · ') + (await act('probe', { id: k })).answer.slice(0, 100))
       } catch (error) {
         await refresh(true)
         throw error
@@ -702,14 +857,19 @@ async function click(a, k) {
       return act(a, { id: k })
     case 'parse':
       return modal(
-        '自然语言定时任务',
-        area('例如，每天上午9点 读书、每周一 14:30 周会、10分钟后 休息'),
+        L('自然语言定时任务', 'Schedule in natural language'),
+        area(
+          L(
+            '例如，每天上午9点 读书、每周一 14:30 周会、10分钟后 休息',
+            'Examples: daily 09:00 read, every Monday 14:30 meeting, in 10 minutes rest',
+          ),
+        ),
         (p) => {
           const draft = plan(p.text)
-          if (!draft) throw Error('请检查时间和提醒内容')
+          if (!draft) throw Error(L('请检查时间和提醒内容', 'Check the time and reminder text'))
           edit('timers', draft)
         },
-        '预览计划',
+        L('预览计划', 'Preview schedule'),
       )
     case 'add':
       return edit(page)
@@ -726,19 +886,24 @@ async function click(a, k) {
     case 'toggle':
       return act('toggle', { list: page, id: k })
     case 'remove':
-      if (await confirmIt('确认删除这条记录？')) return act('delete', { list: page, id: k })
+      if (await confirmIt(L('确认删除这条记录？', 'Delete this item?')))
+        return act('delete', { list: page, id: k })
       return
     case 'newJob':
       return job()
     case 'revise':
       return modal(
-        '继续修改',
-        area('修改意见') + '<small>沿用原副本，变更相对于最初的提交展示。原仓库不变。</small>',
+        L('继续修改', 'Request changes'),
+        area(L('修改意见', 'Feedback')) +
+          L(
+            '<small>沿用原副本，变更相对于最初的提交展示。原仓库不变。</small>',
+            '<small>Continue in the same copy. Diffs use the original commit. The source repository stays unchanged.</small>',
+          ),
         async (p) => {
           await api({ op: a, id: k, ...p })
           await refresh(true)
         },
-        '继续执行',
+        L('继续执行', 'Continue'),
       )
     case 'again':
       return job(s.jobs.find((j) => j.id === k))
@@ -751,35 +916,49 @@ async function click(a, k) {
     case 'token':
       return modal(
         'GitHub Token',
-        input('个人访问令牌', 'token', '', 'password', 'required') +
-          '<small>使用细粒度令牌，按仓库授予读取或评审所需权限。</small>',
+        input(L('个人访问令牌', 'Personal access token'), 'token', '', 'password', 'required') +
+          L(
+            '<small>使用细粒度令牌，按仓库授予读取或评审所需权限。</small>',
+            '<small>Use a fine-grained token with the necessary repository read or review permissions.</small>',
+          ),
         (p) => act('githubToken', p),
       )
     case 'clearToken':
       return act('githubToken', { token: '' })
     case 'addRepo':
       return modal(
-        '添加 GitHub 仓库',
+        L('添加 GitHub 仓库', 'Add GitHub Repository'),
         input('owner/repo', 'repo', '', 'text', 'required placeholder="owner/repo"'),
         async (p) => {
           await act('sync', p)
           repo = s.repos.find((r) => r.repo.toLowerCase() === p.repo.trim().toLowerCase())?.repo
           render(true)
         },
-        '同步',
+        L('同步', 'Sync'),
       )
     case 'watch':
       return act(a, ref)
     case 'removeRepo': {
       const target = repo
-      if (await confirmIt('移除本地仓库记录、关注与评审草稿？GitHub 上的仓库保留。 ' + target))
+      if (
+        await confirmIt(
+          L(
+            '移除本地仓库记录、关注与评审草稿？GitHub 上的仓库保留。 ',
+            'Remove local data, watches and review drafts? GitHub will retain the repository. ',
+          ) + target,
+        )
+      )
         return act(a, { repo: target })
       return
     }
     case 'syncAll': {
       const { failed } = await api({ op: a })
       await refresh(true)
-      return toast(failed.length ? '同步失败 · ' + failed.join(', ') : '全部同步完成')
+      return toast(
+        failed.length
+          ? L('同步失败 · ', 'Sync failed · ') + failed.join(', ')
+          : L('全部同步完成', 'All repositories synced'),
+      )
     }
     case 'sync':
       return act(a, { repo })
@@ -794,7 +973,7 @@ async function click(a, k) {
       await act(a, { ...ref, modelId: s.active })
       edits.delete(ref.repo + ':' + k + ':' + ref.sha)
       render()
-      return toast('评审草稿已生成')
+      return toast(L('评审草稿已生成', 'Review draft ready'))
     case 'publish':
       await act('comment', {
         ...ref,
@@ -802,7 +981,7 @@ async function click(a, k) {
           ?.at,
         text: $('#review-' + k).value,
       })
-      return toast('已发布')
+      return toast(L('已发布', 'Published'))
   }
 }
 document.addEventListener('click', async (e) => {
@@ -820,20 +999,66 @@ document.addEventListener('click', async (e) => {
 document.onchange = async (e) => {
   const el = e.target
   try {
+    if (el.id === 'language') {
+      if (
+        (draft ||
+          files.length ||
+          edits.size ||
+          [...drafts.values()].some((d) => d.draft || d.files.length)) &&
+        !(await confirmIt(
+          L('切换语言会清除未发送的草稿，继续？', 'Changing language clears unsent drafts. Continue?'),
+        ))
+      ) {
+        el.value = s.language || 'zh'
+        return
+      }
+      await api({ op: 'language', value: el.value })
+      return location.reload()
+    }
+    if (el.id === 'restoreFile') {
+      const file = el.files[0]
+      el.value = ''
+      if (!file) return
+      if (file.size > 36000000) throw Error(L('备份超过大小上限', 'Backup exceeds size limit'))
+      const backup = JSON.parse(await file.text())
+      if (backup?.format !== 'dawn-community/1')
+        throw Error(L('无效的社区版备份', 'Invalid Community backup'))
+      if (
+        await confirmIt(
+          L(
+            '仅恢复可信备份。当前会话、记忆、待办和计划将被替换，恢复的计划全部暂停。继续？',
+            'Only restore a trusted backup. Replace chats, memories, to-dos and schedules? All restored schedules will be paused.',
+          ) +
+            '\n' +
+            backup.messages.length +
+            L(' 条消息 · ', ' messages · ') +
+            backup.todos.length +
+            L(' 条待办 · ', ' to-dos · ') +
+            backup.memory.length +
+            L(' 条记忆 · ', ' memories · ') +
+            backup.timers.length +
+            L(' 个计划', ' schedules'),
+        )
+      ) {
+        await api({ op: 'restore', backup })
+        location.reload()
+      }
+      return
+    }
     if (el.id === 'files') {
       const picked = [...el.files],
         target = thread
       el.value = ''
       if (!picked.length) return
       if (picked.length + files.length > 4 || [...files, ...picked].reduce((n, f) => n + f.size, 0) > 6291456)
-        throw Error('最多 4 个附件，合计 6 MB')
+        throw Error(L('最多 4 个附件，合计 6 MB', 'Up to 4 files, total 6 MB'))
       const decoded = await Promise.all(
         picked.map(
           (f) =>
             new Promise((resolve, reject) => {
               const r = new FileReader()
               r.onload = () => resolve({ name: f.name, size: f.size, data: r.result.split(',')[1] })
-              r.onerror = () => reject(Error('文件读取失败'))
+              r.onerror = () => reject(Error(L('文件读取失败', 'File read failed')))
               r.readAsDataURL(f)
             }),
         ),
@@ -881,29 +1106,38 @@ window.desktopAction = (action) => {
     queuedAction = action
     return
   }
-  if (dialog.open) return toast('请先完成当前操作')
+  if (dialog.open) return toast(L('请先完成当前操作', 'Finish the current operation first'))
   if (action === 'todos') return nav('todos')
   if (action === 'main') return switchThread('main')
   if (action === 'quick') {
     modal(
-      '快速输入',
-      area('内容') + select('保存到', 'target', { todos: '待我处理', chat: 'D 主会话' }, 'todos'),
+      L('快速输入', 'Quick input'),
+      area(L('内容', 'Content')) +
+        select(
+          L('保存到', 'Save to'),
+          'target',
+          { todos: L('待我处理', 'To-do'), chat: L('D 主会话', 'D Main chat') },
+          'todos',
+        ),
       async (p) => {
         if (p.target === 'todos') {
           await act('todos', { text: p.text })
           nav('todos')
-          toast('待办已保存')
+          toast(L('待办已保存', 'To-do saved'))
         } else {
-          if (!s.active) throw Error('请先连接模型')
-          if (s.busy || sending) throw Error('正在生成，请稍后再试')
+          if (!s.active) throw Error(L('请先连接模型', 'Connect a model first'))
+          if (s.busy || sending) throw Error(L('正在生成，请稍后再试', 'Generating. Try again later.'))
           switchThread('main')
-          if (draft || files.length) throw Error('主会话已有未发送草稿，请先处理')
+          if (draft || files.length)
+            throw Error(
+              L('主会话已有未发送草稿，请先处理', 'Please resolve the unsent draft in Main chat first.'),
+            )
           draft = p.text
           dialog.close()
           await send()
         }
       },
-      '确认',
+      L('确认', 'Confirm'),
     )
     form.elements.text.focus()
   }

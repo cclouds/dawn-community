@@ -4,8 +4,52 @@ import UserNotifications
 import WebKit
 
 final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate,
-  UNUserNotificationCenterDelegate
+  UNUserNotificationCenterDelegate, WKScriptMessageHandler
 {
+  private var english = false
+  private let menuLabels = [
+    "打开 Dawn Community": "Open Dawn Community", "快速输入　⌃⌥D": "Quick input   ⌃⌥D",
+    "待我处理": "To-do", "桌面通知": "Desktop notifications", "退出 Dawn Community": "Quit Dawn Community",
+    "快速输入（快捷键不可用）": "Quick input (shortcut unavailable)", "退出": "Quit", "编辑": "Edit", "撤销": "Undo",
+    "剪切": "Cut", "拷贝": "Copy", "粘贴": "Paste", "全选": "Select All",
+  ]
+  func userContentController(
+    _ controller: WKUserContentController, didReceive message: WKScriptMessage
+  ) {
+    let origin = message.frameInfo.securityOrigin
+    guard message.frameInfo.isMainFrame, origin.host == "127.0.0.1", origin.port == port,
+      let value = message.body as? String
+    else { return }
+    if message.name == "language" {
+      english = value == "en"
+      func update(_ menu: NSMenu?) {
+        guard let menu else { return }
+        for item in menu.items {
+          if let label = menuLabels[item.title], english {
+            item.title = label
+          } else if !english, let pair = menuLabels.first(where: { $0.value == item.title }) {
+            item.title = pair.key
+          }
+          if let sub = item.submenu {
+            sub.title = item.title
+            update(sub)
+          }
+        }
+      }
+      update(status.menu)
+      update(NSApp.mainMenu)
+      return
+    }
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "Dawn-Community.json"
+    panel.beginSheetModal(for: window) { result in
+      guard result == .OK, let url = panel.url else { return }
+      do {
+        try Data(value.utf8).write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+      } catch { NSAlert(error: error).runModal() }
+    }
+  }
   private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
   private var hotkey: EventHotKeyRef?
   private var hotkeyHandler: EventHandlerRef?
@@ -96,7 +140,10 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         if !allowed {
           self.showWindow()
           let alert = NSAlert()
-          alert.messageText = "请在系统设置的通知中允许 Dawn Community 发送通知。"
+          alert.messageText =
+            self.english
+            ? "Allow Dawn Community notifications in System Settings."
+            : "请在系统设置的通知中允许 Dawn Community 发送通知。"
           alert.runModal()
         }
       }
@@ -111,8 +158,14 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         ][Int(byte)]
       else { continue }
       let content = UNMutableNotificationContent()
-      content.title = text[0]
-      content.body = text[1]
+      let translated =
+        [
+          84: ["Reminder", "Delivered to Main chat"],
+          74: ["Agent task", "Check Main chat for the result"],
+          70: ["Run failed", "See Main chat for details"],
+        ][Int(byte)] ?? text
+      content.title = english ? translated[0] : text[0]
+      content.body = english ? translated[1] : text[1]
       content.sound = .default
       UNUserNotificationCenter.current().add(
         UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil),
@@ -214,6 +267,8 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     window.center()
     window.isReleasedWhenClosed = false
     let config = WKWebViewConfiguration()
+    config.userContentController.add(self, name: "backup")
+    config.userContentController.add(self, name: "language")
     config.websiteDataStore = .nonPersistent()
     let view = WKWebView(frame: window.contentView!.bounds, configuration: config)
     view.navigationDelegate = self

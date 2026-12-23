@@ -310,3 +310,31 @@ test('recall, deduplication, priority and local calendar previews', async (t) =>
   assert.equal(plan('今天 24:00 无效', +d), undefined)
   assert.equal(plan('10分钟后 喝水', +d).next, +d + 600000)
 })
+test('portable restore validates before writing, keeps credentials and pauses timers', async (t) => {
+  const home = temp(t),
+    app = engine(home)
+  await app.action({ op: 'githubToken', token: 'secret-token' })
+  await app.action({ ...model, url: 'http://127.0.0.1:1234/v1' })
+  await app.action({ op: 'memory', text: 'saved' })
+  await approved(app, { op: 'schedule', text: 'test', repeat: 'daily', next: Date.now() + 30000 })
+  const b = JSON.parse(JSON.stringify(await app.action({ op: 'backup' })))
+  assert.doesNotMatch(JSON.stringify(b), /secret|token|localhost|127.0.0.1/)
+  await app.action({ op: 'memory', text: 'later' })
+  await assert.rejects(app.action({ op: 'restore', backup: { ...b, memory: [{ id: '<bad>' }] } }))
+  assert.equal(app.state().memory.length, 2)
+  await app.action({
+    op: 'restore',
+    backup: { ...b, token: 'bad', models: [], policies: { timer: 'allow' } },
+  })
+  const reopened = engine(home),
+    s = reopened.state()
+  assert.equal(s.memory.length, 1)
+  assert.equal(s.models[0].hasKey, true)
+  assert.equal(s.timers[0].enabled, false)
+  assert.equal(JSON.parse(readFileSync(join(home, 'community.json'))).token, 'secret-token')
+  assert.equal(JSON.parse(readFileSync(join(home, 'before-restore.json'))).memory.length, 2)
+  await assert.rejects(
+    reopened.action({ op: 'toggle', list: 'timers', id: s.timers[0].id }),
+    (e) => !!e.ticket,
+  )
+})
