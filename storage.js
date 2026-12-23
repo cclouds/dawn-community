@@ -50,7 +50,7 @@ export function openStorage(home, defaults) {
     for (const j of state.jobs) logs.set(j.id, j.status)
   }
   try {
-    if (version > 1) throw Error('请使用新版 Dawn Community')
+    if (version > 2) throw Error('请使用新版 Dawn Community')
     if (!version) {
       const old = existsSync(legacy) ? JSON.parse(readFileSync(legacy, 'utf8')) : defaults
       for (const k of ['messages', 'jobs', 'models', 'todos', 'timers', 'memory', 'repos', 'reviews']) {
@@ -80,6 +80,15 @@ export function openStorage(home, defaults) {
         .all()
         .map((r) => JSON.parse(r.data))
     }
+    if (version < 2)
+      transaction(db, () =>
+        db.exec(`
+ CREATE VIRTUAL TABLE search USING fts5(body,content='messages',content_rowid='seq',tokenize='trigram');
+ INSERT INTO search(search) VALUES('rebuild');
+ CREATE TRIGGER insert_search AFTER INSERT ON messages BEGIN INSERT INTO search(rowid,body) VALUES(new.seq,new.body);END;
+ CREATE TRIGGER delete_search AFTER DELETE ON messages BEGIN INSERT INTO search(search,rowid,body) VALUES('delete',old.seq,old.body);END;
+ PRAGMA user_version=2;`),
+      )
     committed()
   } catch (e) {
     db.close()
@@ -97,6 +106,31 @@ export function openStorage(home, defaults) {
     state,
     db,
     unpack,
+    page(thread, before, anchor) {
+      const hit = anchor && db.prepare('SELECT seq FROM messages WHERE id=? AND thread=?').get(anchor, thread)
+      if (anchor && !hit) throw Error('记录已变更，请刷新')
+      const bound = hit ? hit.seq + 1 : before || Number.MAX_SAFE_INTEGER
+      const rows = db
+        .prepare('SELECT * FROM messages WHERE thread=? AND seq<? ORDER BY seq DESC LIMIT 51')
+        .all(thread, bound)
+      return {
+        older: rows.length > 50 ? rows[49].seq : null,
+        messages: rows.slice(0, 50).reverse().map(unpack),
+      }
+    },
+    search(term) {
+      const indexed = Array.from(term).length >= 3
+      const query = indexed
+        ? 'SELECT m.id,m.thread,m.body FROM search JOIN messages m ON m.seq=search.rowid WHERE search MATCH ? ORDER BY search.rowid DESC LIMIT 80'
+        : 'SELECT id,thread,body FROM messages WHERE instr(lower(body),lower(?)) ORDER BY seq DESC LIMIT 80'
+      return db
+        .prepare(query)
+        .all(indexed ? '"' + term.replaceAll('"', '""') + '"' : term)
+        .map(({ id, thread, body }) => {
+          const pos = body.toLowerCase().indexOf(term.toLowerCase())
+          return { id, thread, snippet: body.slice(Math.max(0, pos - 25), pos + 60) }
+        })
+    },
     all: () => db.prepare('SELECT * FROM messages ORDER BY seq').all().map(unpack),
     context: (thread) =>
       db

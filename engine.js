@@ -73,11 +73,19 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
       t.status = '上次运行中断'
       save()
     }
-  function state() {
+  function update(tag, offset, jobId) {
+    if (tag !== '"' + version + '"') return null
+    const j = s.jobs.find((j) => j.id === jobId && j.status === 'running')
+    if (!chat && !j) return false
+    return { delta: true, offset, append: partial.slice(offset), jobId, log: j?.log }
+  }
+  function state(thread) {
     const { token, models, ...rest } = s
     return {
       ...rest,
-      messages: store.all(),
+      ...(thread
+        ? { ...store.page(thread), jobs: s.jobs.map(({ log, diff, result, rounds, ...row }) => row) }
+        : { messages: store.all() }),
       usage:
         language() === 'en'
           ? Object.fromEntries(
@@ -204,6 +212,9 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
   async function action(data) {
     const { op } = data,
       key = data.id
+    if (op === 'search') return store.search(text(data.term, 500))
+    if (op === 'history') return store.page(get(s.threads, data.thread).id, data.before, data.anchor)
+    if (op === 'jobDetail') return get(s.jobs, key)
     if (op === 'backup') return snapshot()
     if (op === 'restore') {
       check(!chat && !running.size && !s.timers.some((t) => t.status === '运行中'), '请等待执行结束')
@@ -644,6 +655,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
   }
   return {
     language,
+    update,
     state,
     action,
     tick,

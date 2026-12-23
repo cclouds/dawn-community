@@ -66,14 +66,15 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json')
   try {
     if (req.url === '/state' && req.method === 'GET') {
-      const state = app.state()
-      const tag = '"' + state.version + '"'
-      if (
-        !state.busy &&
-        !state.jobs.some((j) => j.status === 'running') &&
-        req.headers['if-none-match'] === tag
+      const delta = app.update(
+        req.headers['if-none-match'],
+        Number(req.headers['x-offset']) || 0,
+        req.headers['x-job'],
       )
-        return res.writeHead(304).end()
+      if (delta === false) return res.writeHead(304).end()
+      if (delta) return res.end(JSON.stringify(delta))
+      const state = app.state(req.headers['x-thread'] || 'main')
+      const tag = '"' + state.version + '"'
       res.setHeader('ETag', tag)
       return res.end(JSON.stringify(state))
     }

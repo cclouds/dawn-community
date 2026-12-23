@@ -34,6 +34,7 @@ const fill = (name, value) => page.locator('dialog [name="' + name + '"]').fill(
 const wait = (txt) => page.getByText(txt, { exact: true }).first().waitFor()
 const state = () => {
   const db = new DatabaseSync(join(home, 'community.sqlite'), { readOnly: true })
+  db.exec('PRAGMA busy_timeout=3000')
   try {
     return {
       ...Object.fromEntries(
@@ -124,10 +125,13 @@ try {
   await wait('待验收')
   assert.equal(readFileSync(join(repo, 'demo'), 'utf8'), 'before')
   assert.match(state().jobs[0].diff, /after/)
+  await button('执行日志与变更')
+  await page.locator('.changes').waitFor()
   await button('继续修改')
   await fill('text', 'revise')
   await button('继续执行')
   await button('确认')
+  await page.getByText('第 2 轮', { exact: true }).waitFor()
   await wait('待验收')
   assert.equal(state().jobs[0].rounds.length, 1)
   await button('验收完成')

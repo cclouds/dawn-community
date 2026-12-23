@@ -82,6 +82,9 @@ async function api(body, cache = false) {
     method: body ? 'POST' : 'GET',
     headers: {
       ...(cache && stamp ? { 'If-None-Match': '"' + stamp + '"' } : {}),
+      'X-Thread': thread,
+      'X-Offset': String(s?.partial?.length || 0),
+      'X-Job': page === 'jobs' ? openedJob?.id || '' : '',
       Authorization: 'Bearer ' + secret,
       'Content-Type': 'application/json',
     },
@@ -143,15 +146,30 @@ const landscape = `<svg class="land" viewBox="0 0 710 154" role="img" aria-label
 <path fill="url(#hill)" d="M0 77q75 9 162 54t261 16Q606 148 710 85v70H0Z"/>
 <path fill="#565a90" d="M0 121q160-15 285 34H0M710 112q-60 4-170 43h170"/>
 <path d="M270 47q8-2 12 4 3-7 11-8m10-12q5 0 8 4 3-5 8-5m-70 31q5-1 8 3 2-4 7-5" stroke="#767294" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`
+let openedJob,
+  historyMode = false
+const searchThreads = new Map()
 let thread = 'main',
   files = []
 const drafts = new Map()
-function switchThread(id) {
+async function switchThread(id, anchor) {
   drafts.set(thread, { draft, files })
   thread = id
   draft = drafts.get(id)?.draft || ''
   files = drafts.get(id)?.files || []
-  nav('chat')
+  page = 'chat'
+  historyMode = false
+  await refresh(true)
+  if (thread === id && anchor) await historyPage({ anchor })
+}
+async function historyPage(options) {
+  const current = thread
+  const data = await api({ op: 'history', thread, ...options })
+  if (current !== thread || page !== 'chat') return
+  historyMode = true
+  Object.assign(s, data)
+  render(false)
+  $('article').scrollTop = 0
 }
 function search() {
   modal(
@@ -161,28 +179,27 @@ function search() {
     L('关闭', 'Close'),
   )
   const q = $('#form [name=query]')
-  q.oninput = () => {
-    const term = q.value.trim().toLowerCase()
-    const results = []
-    if (term) {
-      for (const t of s.threads)
-        if (t.title.toLowerCase().includes(term)) results.push(btn('openThread', esc(t.title), t.id))
-      for (let i = s.messages.length - 1; i >= 0 && results.length < 80; i--) {
-        const m = s.messages[i],
-          pos = m.content.toLowerCase().indexOf(term)
-        if (pos >= 0)
+  searchThreads.clear()
+  q.oninput = async () => {
+    try {
+      const term = q.value.trim().toLowerCase()
+      const results = []
+      if (term) {
+        for (const t of s.threads)
+          if (t.title.toLowerCase().includes(term)) results.push(btn('openThread', esc(t.title), t.id))
+        const hits = await api({ op: 'search', term })
+        if (q.value.trim().toLowerCase() !== term || !q.isConnected) return
+        for (const m of hits) {
+          searchThreads.set(m.id, m.thread)
           results.push(
-            btn(
-              'hit',
-              esc(s.threads.find((t) => t.id === m.thread)?.title) +
-                ' · ' +
-                esc(m.content.slice(Math.max(0, pos - 25), pos + 60)),
-              m.id,
-            ),
+            btn('hit', esc(s.threads.find((t) => t.id === m.thread)?.title) + ' · ' + esc(m.snippet), m.id),
           )
+        }
       }
+      $('#hits').innerHTML = results.join('') || (term ? L('未找到消息', 'No messages found') : '')
+    } catch (e) {
+      toast(e.message)
     }
-    $('#hits').innerHTML = results.join('') || (term ? L('未找到消息', 'No messages found') : '')
   }
   q.focus()
 }
@@ -204,6 +221,8 @@ function chat() {
       .join('')}</div></div>`
   return (
     '<div class="chat">' +
+    (s.older ? btn('older', L('更早消息', 'Older messages')) : '') +
+    (historyMode ? btn('latest', L('回到最新', 'Latest')) : '') +
     rows
       .map(
         (m) =>
@@ -283,6 +302,15 @@ function changes(j) {
     '</details>'
   )
 }
+function jobDetail(j) {
+  return `  ${j.rounds?.length ? L('<details><summary>历史轮次 · ', '<details><summary>Previous rounds · ') + j.rounds.length + '</summary>' + j.rounds.map((r) => '<p>' + when(r.at) + ' · ' + esc(r.status) + ' · ' + esc(r.summary) + '</p><pre>' + esc([r.feedback, r.result].filter(Boolean).join('\n')) + '</pre>').join('') + '</details>' : ''}
+  ${j.feedback ? L('<p class="pre">修改意见 · ', '<p class="pre">Feedback · ') + esc(j.feedback) + '</p>' : ''}
+  ${j.base ? tag(j.base.slice(0, 8)) + ' ' + tag(L('第 ', 'Round ') + (1 + (j.rounds?.length || 0)) + L(' 轮', '  ')) : ''}
+  ${j.result ? '<pre>' + esc(j.result) + '</pre>' : ''}
+  <details ${j.status === 'running' ? 'open' : ''}><summary>${L('执行日志', 'Run log')}</summary><pre id="log-${j.id}">${esc(j.log)}</pre></details>
+  ${changes(j)}
+`
+}
 function jobs() {
   return (
     `<div class="bar"><div class="row">${Object.entries(s.tools)
@@ -298,12 +326,8 @@ function jobs() {
         (
           j,
         ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ running: L('执行中', 'Running'), review: L('待验收', 'Awaiting review'), done: L('已验收', 'Accepted'), failed: L('失败', 'Failed'), cancelled: L('已取消', 'Cancelled'), interrupted: L('中断', 'Interrupted') }[j.status], j.status === 'failed' ? 'warn' : '')}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>${L('仓库', 'Repository')} · ${esc(j.repo)}<br>${L('副本', 'Working copy')} · ${esc(j.dir)}</p>
-  ${j.rounds?.length ? L('<details><summary>历史轮次 · ', '<details><summary>Previous rounds · ') + j.rounds.length + '</summary>' + j.rounds.map((r) => '<p>' + when(r.at) + ' · ' + esc(r.status) + ' · ' + esc(r.summary) + '</p><pre>' + esc([r.feedback, r.result].filter(Boolean).join('\n')) + '</pre>').join('') + '</details>' : ''}
-  ${j.feedback ? L('<p class="pre">修改意见 · ', '<p class="pre">Feedback · ') + esc(j.feedback) + '</p>' : ''}
-  ${j.base ? tag(j.base.slice(0, 8)) + ' ' + tag(L('第 ', 'Round ') + (1 + (j.rounds?.length || 0)) + L(' 轮', '  ')) : ''}
-  ${j.result ? '<pre>' + esc(j.result) + '</pre>' : ''}
-  <details ${j.status === 'running' ? 'open' : ''}><summary>${L('执行日志', 'Run log')}</summary><pre id="log-${j.id}">${esc(j.log)}</pre></details>
-  ${changes(j)}
+  ${btn('jobDetail', L('执行日志与变更', 'Run log and changes'), j.id)}
+  <div id="detail-${j.id}">${openedJob?.id === j.id ? jobDetail(openedJob) : ''}</div>
   <div class="actions">${j.status === 'running' ? btn('cancel', L('取消执行', 'Cancel run'), j.id) : btn('again', L('重新派发', 'Start over'), j.id)}${j.base && !['running', 'done'].includes(j.status) ? btn('revise', L('继续修改', 'Request changes'), j.id) : ''}${j.status === 'review' ? btn('accept', L('验收完成', 'Accept'), j.id, 'primary') : ''}</div></div>`,
       )
       .join('') +
@@ -499,10 +523,45 @@ function nav(k) {
   page = k
   render(true)
 }
+let refreshing = 0
 async function refresh(force = false) {
+  if (!force && refreshing) return
+  refreshing++
+  try {
+    return await fetchState(force)
+  } finally {
+    refreshing--
+  }
+}
+async function fetchState(force = false) {
   const seq = ++lastFetch,
     next = await api(null, !force)
   if (!next || seq !== lastFetch) return
+  if (next.delta) {
+    if (s.partial.length === next.offset) s.partial += next.append
+    if ($('#stream')) {
+      const a = $('article'),
+        near = a.scrollHeight - a.scrollTop - a.clientHeight < 80
+      $('#stream').textContent = s.partial
+      if (near) a.scrollTop = a.scrollHeight
+    }
+    if (next.log != null && openedJob?.id === next.jobId) {
+      openedJob.log = next.log
+      const log = $('#log-' + next.jobId)
+      if (log) log.textContent = next.log
+    }
+    return
+  }
+  if (historyMode && !force) {
+    next.messages = s.messages
+    next.older = s.older
+  } else historyMode = false
+  const summary = next.jobs.find((j) => j.id === openedJob?.id)
+  if (summary && (summary.status !== openedJob.status || summary.started !== openedJob.started)) {
+    const detail = await api({ op: 'jobDetail', id: summary.id })
+    if (seq !== lastFetch) return
+    if (openedJob?.id === summary.id) openedJob = detail
+  }
   const changed = String(next.version) !== stamp
   const typing = document.activeElement.id === 'prompt'
   const streaming = page === 'chat' && next.busy !== s?.busy
@@ -523,7 +582,6 @@ async function refresh(force = false) {
       $('#stream').textContent = s.partial || L('正在生成…', 'Generating…')
       if (near) a.scrollTop = a.scrollHeight
     }
-    for (const j of s.jobs) if ($('#log-' + j.id)) $('#log-' + j.id).textContent = j.log
   }
 }
 function edit(list, r = {}) {
@@ -802,14 +860,30 @@ async function click(a, k) {
         switchThread('main')
       }
       return
+    case 'older':
+      return historyPage({ before: s.older })
+    case 'latest':
+      return refresh(true)
+    case 'jobDetail': {
+      if (openedJob) $('#detail-' + openedJob.id)?.replaceChildren()
+      if (openedJob?.id === k) {
+        openedJob = null
+        return
+      }
+      openedJob = await api({ op: a, id: k })
+      const box = $('#detail-' + k)
+      if (box) box.innerHTML = jobDetail(openedJob)
+      return
+    }
     case 'search':
       return search()
     case 'hit':
     case 'openThread':
       dialog.close()
-      switchThread(msg?.thread || k)
-      if (msg) {
-        const node = $('#msg-' + msg.id)
+      await switchThread(a === 'hit' ? searchThreads.get(k) : k, a === 'hit' ? k : null)
+      if (a === 'hit') {
+        const node = $('#msg-' + k)
+        if (!node) return
         node.scrollIntoView({ block: 'center' })
         node.classList.add('found')
       }
@@ -1127,7 +1201,7 @@ window.desktopAction = (action) => {
         } else {
           if (!s.active) throw Error(L('请先连接模型', 'Connect a model first'))
           if (s.busy || sending) throw Error(L('正在生成，请稍后再试', 'Generating. Try again later.'))
-          switchThread('main')
+          await switchThread('main')
           if (draft || files.length)
             throw Error(
               L('主会话已有未发送草稿，请先处理', 'Please resolve the unsent draft in Main chat first.'),
