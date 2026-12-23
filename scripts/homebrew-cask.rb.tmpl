@@ -1,0 +1,21 @@
+cask "dawn-community" do
+  arch arm: "arm64", intel: "x86_64"
+
+  version "__VERSION__"
+  sha256 arm:   "__SHA256_ARM64__",
+         intel: "__SHA256_X86_64__"
+
+  url "https://github.com/cclouds/dawn-community/releases/download/v#{version}/Dawn-Community-#{version}-macos-#{arch}.dmg"
+  name "Dawn Community"
+  desc "Local-first macOS personal and developer assistant"
+  homepage "https://github.com/cclouds/dawn-community"
+
+  depends_on macos: ">= :ventura"
+
+  app "Dawn Community.app"
+
+  zap trash: [
+    "~/Library/Application Support/Dawn Community",
+    "~/Library/Preferences/local.dawncommunity.desktop.plist",
+  ]
+end

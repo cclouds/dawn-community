@@ -2,11 +2,12 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const root = 'build/Dawn Community.app/Contents/Resources/'
 const home = mkdtempSync(join(tmpdir(), 'dawn-community-bundle-'))
-const child = spawn(readFileSync(root + 'runtime', 'utf8'), [root + 'server.js', '--desktop'], {
+const runtime = existsSync(root + 'node') ? root + 'node' : readFileSync(root + 'runtime', 'utf8').trim()
+const child = spawn(runtime, [root + 'server.js', '--desktop'], {
   env: { ...process.env, COMMUNITY_HOME: home },
   stdio: ['pipe', 'pipe', 'inherit'],
 })
@@ -33,6 +34,7 @@ try {
   await call({ op: 'policy', name: 'timer', mode: 'allow' })
   const notice = next()
   await call({ op: 'schedule', next: Date.now() + 500, repeat: 'once', text: 'private content' })
+  child.stdin.write('wake\n')
   assert.equal(await notice, 'T')
   assert.equal((await call()).messages.length, 1)
   console.log('Desktop backend, local renderer and private notification channel OK')

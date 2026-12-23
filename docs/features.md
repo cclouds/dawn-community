@@ -69,3 +69,9 @@ PR → D 评审 PR → 确认模型 → 编辑草稿 → 发布评论。接口�
 - 用独立测试凭据验证 macOS 钥匙串的写入、读取、删除和迁移后的重启。自动化用例注入临时凭据存储，模拟授权失败。检查数据库和已迁移源文件均无测试密钥。
 - 检查「每天9点半」缺少内容和「明天9点60分 开会」无效时间。模拟中断、两次并发检查、503 和重启，用运行记录与主会话条数核实只补一次。模型上次中断时先检查服务商的执行结果，再决定是否手动重试。
 - 设置 → 数据管理 → 开启每日备份，跨 10 天检查只保留 7 份。先预览清理范围，确认后核对消息数，再重启恢复清理前的备份。导入预览覆盖超过旧版请求上限的文件。清理前只保留最近一次恢复点。
+
+## V0.14 开源分发与原生常驻
+
+- 运行时 Node 探测：桌面壳按内置 `Resources/node` → `DAWN_NODE` → `Resources/runtime` → 常见本机路径（Homebrew、Volta、mise/asdf、nvm、fnm、PATH）依次查找并校验 `node -v >= 22.19`。缺失或版本不足时弹出中英文提示。
+- 内嵌 Node 发行包：执行 `npm run release`（内部启用 `BUNDLE_NODE=1`）将 Node 22 二进制打入 `Contents/Resources/node`，移除构建机 `runtime` 与 `tool-path` 文件，通过 `codesign --verify --deep --strict` 和 `test/bundle.js` 验证后产出 `.dmg`、`SHA256SUMS-<arch>.txt` 与 Homebrew Cask `dawn-community.rb`。
+- 开机自启与唤醒补偿：菜单栏新增「登录时启动 / Launch at Login」（macOS 13+ `SMAppService.mainApp`），跟随中英文切换；休眠唤醒触发 `NSWorkspace.didWakeNotification`，经标准输入发送 `wake` 信号通知后台立即检查计划。`test/bundle.js` 验证桌面后台接收 `wake` 信号并正常触发定时提醒。

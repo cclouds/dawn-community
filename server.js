@@ -14,9 +14,9 @@ process.umask(0o077)
 const desktop = process.argv.includes('--desktop')
 const tools =
   desktop && existsSync(join(root, 'tool-path'))
-    ? readFileSync(join(root, 'tool-path'), 'utf8')
+    ? readFileSync(join(root, 'tool-path'), 'utf8').trim()
     : join(root, '.tools/node_modules/.bin')
-process.env.PATH = tools + ':' + process.env.PATH
+if (tools && existsSync(tools)) process.env.PATH = tools + ':' + process.env.PATH
 const home = process.env.COMMUNITY_HOME || join(homedir(), 'Library/Application Support/Dawn Community')
 // Hold the OS-backed lock until exit. Two servers must never fire the same schedule.
 mkdirSync(home, { mode: 0o700, recursive: true })
@@ -108,4 +108,11 @@ function stop() {
 }
 process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
-if (desktop) process.stdin.resume().on('end', stop)
+if (desktop) {
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data', (chunk) => {
+    if (chunk.includes('wake')) void app.tick().catch((e) => console.error(e.message))
+  })
+  process.stdin.on('end', stop)
+  process.stdin.resume()
+}

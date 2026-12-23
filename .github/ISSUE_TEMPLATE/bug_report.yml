@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report an issue or unexpected behavior in Dawn Community
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem Description
+      description: Briefly describe what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Dawn Community
+        2. Go to ...
+        3. Click ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App Version & Install Method
+      placeholder: "e.g. v0.14.0 (DMG / Homebrew / source)"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS & Hardware
+      placeholder: "e.g. macOS 15.5, Apple Silicon (arm64)"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Additional Context or Logs
+      description: Please remove API keys, GitHub tokens, and private conversation content before pasting.

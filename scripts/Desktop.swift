@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import ServiceManagement
 import UserNotifications
 import WebKit
 
@@ -9,7 +10,7 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
   private var english = false
   private let menuLabels = [
     "打开 Dawn Community": "Open Dawn Community", "快速输入　⌃⌥D": "Quick input   ⌃⌥D",
-    "待我处理": "To-do", "桌面通知": "Desktop notifications", "退出 Dawn Community": "Quit Dawn Community",
+    "待我处理": "To-do", "桌面通知": "Desktop notifications", "登录时启动": "Launch at Login", "退出 Dawn Community": "Quit Dawn Community",
     "快速输入（快捷键不可用）": "Quick input (shortcut unavailable)", "退出": "Quit", "编辑": "Edit", "撤销": "Undo",
     "剪切": "Cut", "拷贝": "Copy", "粘贴": "Paste", "全选": "Select All",
   ]
@@ -54,6 +55,7 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
   private var hotkey: EventHotKeyRef?
   private var hotkeyHandler: EventHandlerRef?
   private var alerts: NSMenuItem!
+  private var loginItem: NSMenuItem!
   private var queued = ""
   private var ready = false
 
@@ -73,6 +75,12 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     menu.addItem(.separator())
     alerts = add("桌面通知", #selector(toggleAlerts))
     alerts.state = UserDefaults.standard.bool(forKey: "alerts") ? .on : .off
+    loginItem = add("登录时启动", #selector(toggleLoginItem))
+    if #available(macOS 13.0, *) {
+      loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    } else {
+      loginItem.isHidden = true
+    }
     UNUserNotificationCenter.current().delegate = self
     menu.addItem(.separator())
     _ = add("退出 Dawn Community", #selector(quit))
@@ -125,6 +133,40 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
       route(queued)
       queued = ""
     }
+  }
+  @objc func toggleLoginItem() {
+    guard #available(macOS 13.0, *) else { return }
+    do {
+      if SMAppService.mainApp.status == .enabled {
+        try SMAppService.mainApp.unregister()
+      } else {
+        try SMAppService.mainApp.register()
+      }
+      loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+      if SMAppService.mainApp.status == .requiresApproval {
+        showWindow()
+        let alert = NSAlert()
+        alert.messageText =
+          english
+          ? "Allow Dawn Community in System Settings → General → Login Items."
+          : "请在「系统设置 → 通用 → 登录项」中允许 Dawn Community 开机启动。"
+        alert.runModal()
+      }
+    } catch {
+      loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+      showWindow()
+      let alert = NSAlert()
+      alert.messageText =
+        english
+        ? "Could not update Launch at Login. Move Dawn Community.app to Applications and try again."
+        : "无法更新登录时启动设置，请将 Dawn Community.app 移至「应用程序」目录后重试。"
+      alert.informativeText = error.localizedDescription
+      alert.runModal()
+    }
+  }
+  @objc func handleWake() {
+    guard backend.isRunning else { return }
+    try? input.fileHandleForWriting.write(contentsOf: Data("wake\n".utf8))
   }
   @objc func toggleAlerts() {
     if alerts.state == .on {
@@ -193,14 +235,107 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     return true
   }
 
+  private func parseVersion(_ raw: String) -> (Int, Int, Int)? {
+    let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+      .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+    let parts = clean.split(separator: ".").compactMap { Int($0) }
+    guard parts.count >= 2 else { return nil }
+    return (parts[0], parts[1], parts.count >= 3 ? parts[2] : 0)
+  }
+  private func isSupportedNode(_ path: String) -> Bool {
+    guard !path.isEmpty, FileManager.default.isExecutableFile(atPath: path) else { return false }
+    let proc = Process()
+    let out = Pipe()
+    proc.executableURL = URL(fileURLWithPath: path)
+    proc.arguments = ["-v"]
+    proc.standardOutput = out
+    proc.standardError = FileHandle.nullDevice
+    do {
+      try proc.run()
+      proc.waitUntilExit()
+    } catch {
+      return false
+    }
+    guard proc.terminationStatus == 0,
+      let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8),
+      let (major, minor, _) = parseVersion(text)
+    else { return false }
+    return major > 22 || (major == 22 && minor >= 19)
+  }
+  private func resolveNode(root: URL, home: String) -> String? {
+    var candidates: [String] = []
+    candidates.append(root.appendingPathComponent("node").path)
+    if let envNode = ProcessInfo.processInfo.environment["DAWN_NODE"], !envNode.isEmpty {
+      candidates.append(envNode)
+    }
+    if let saved = try? String(contentsOf: root.appendingPathComponent("runtime"), encoding: .utf8)
+    {
+      let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty { candidates.append(trimmed) }
+    }
+    candidates.append(contentsOf: [
+      "/opt/homebrew/bin/node",
+      "/usr/local/bin/node",
+      home + "/.volta/bin/node",
+      home + "/.asdf/shims/node",
+      home + "/.mise/shims/node",
+      home + "/.local/share/mise/shims/node",
+    ])
+    let fm = FileManager.default
+    let nvmDir = home + "/.nvm/versions/node"
+    if let dirs = try? fm.contentsOfDirectory(atPath: nvmDir) {
+      let sorted = dirs.sorted { a, b in
+        let va = parseVersion(a) ?? (0, 0, 0)
+        let vb = parseVersion(b) ?? (0, 0, 0)
+        return va > vb
+      }
+      for dir in sorted { candidates.append(nvmDir + "/" + dir + "/bin/node") }
+    }
+    let fnmDir = home + "/.fnm/node-versions"
+    if let dirs = try? fm.contentsOfDirectory(atPath: fnmDir) {
+      let sorted = dirs.sorted { a, b in
+        let va = parseVersion(a) ?? (0, 0, 0)
+        let vb = parseVersion(b) ?? (0, 0, 0)
+        return va > vb
+      }
+      for dir in sorted { candidates.append(fnmDir + "/" + dir + "/installation/bin/node") }
+    }
+    if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+      for dir in pathEnv.split(separator: ":") {
+        candidates.append(String(dir) + "/node")
+      }
+    }
+    var seen = Set<String>()
+    for candidate in candidates {
+      guard seen.insert(candidate).inserted else { continue }
+      if isSupportedNode(candidate) { return candidate }
+    }
+    return nil
+  }
+
   var window: NSWindow!
   let backend = Process()
   let input = Pipe()
   var port: Int?
   func applicationDidFinishLaunching(_ notification: Notification) {
     let root = Bundle.main.resourceURL!
-    let node = try! String(contentsOf: root.appendingPathComponent("runtime"), encoding: .utf8)
+    let home = NSHomeDirectory()
     let app = NSApplication.shared
+    let preferEn = Locale.preferredLanguages.first?.hasPrefix("en") == true
+    guard let node = resolveNode(root: root, home: home) else {
+      let alert = NSAlert()
+      alert.messageText =
+        preferEn
+        ? "Node.js 22.19 or later is required."
+        : "需要 Node.js 22.19 或更高版本。"
+      alert.informativeText =
+        preferEn
+        ? "Install Node.js (e.g. brew install node) or download the bundled Dawn Community release."
+        : "请先安装 Node.js（例如执行 brew install node），或下载内置运行时的 Dawn Community 发行版。"
+      alert.runModal()
+      app.terminate(nil)
+      return
+    }
     // 同一路径覆盖安装后，Dock 可能仍使用上次启动的图标。
     if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
       let icon = NSImage(contentsOf: root.appendingPathComponent(file))
@@ -227,7 +362,6 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         sub.addItem(withTitle: title, action: action, keyEquivalent: key)
       }
     }
-    let home = NSHomeDirectory()
     backend.executableURL = URL(fileURLWithPath: node)
     backend.arguments = [root.appendingPathComponent("server.js").path, "--desktop"]
     var env = ProcessInfo.processInfo.environment
@@ -275,6 +409,8 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     view.uiDelegate = self
     window.contentView = view
     setupMenu()
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(handleWake), name: NSWorkspace.didWakeNotification, object: nil)
     reader.readabilityHandler = { [weak self] file in
       let bytes = file.availableData
       if bytes.isEmpty {

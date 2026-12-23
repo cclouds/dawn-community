@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version="$(node -p "require('./package.json').version")"
 dest="build/Dawn Community.app/Contents"
 mkdir -p "$dest/MacOS" "$dest/Resources/build"
 swift scripts/Icon.swift
@@ -17,23 +18,38 @@ for pkg in markdown-it highlight.js entities linkify-it mdurl punycode.js uc.mic
 done
 cp build/transport "$dest/Resources/build/"
 cp *.js package.json "$dest/Resources/"
+rm -rf "$dest/Resources/web"
 cp -R web "$dest/Resources/"
-node -p 'process.execPath' |tr -d '\n' > "$dest/Resources/runtime"
 if [ -L "$dest/Resources/.tools" ]; then unlink "$dest/Resources/.tools"; fi
-printf '%s' "$PWD/.tools/node_modules/.bin" > "$dest/Resources/tool-path"
-cat >"$dest/Info.plist" <<'PLIST'
+if [ "${BUNDLE_NODE:-0}" = "1" ]; then
+  node_src="${NODE_BINARY:-$(node -p 'process.execPath')}"
+  cp "$node_src" "$dest/Resources/node"
+  chmod 755 "$dest/Resources/node"
+  rm -f "$dest/Resources/runtime" "$dest/Resources/tool-path"
+else
+  rm -f "$dest/Resources/node"
+  node -p 'process.execPath' | tr -d '\n' > "$dest/Resources/runtime"
+  printf '%s' "$PWD/.tools/node_modules/.bin" > "$dest/Resources/tool-path"
+fi
+cat >"$dest/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.dawncommunity.desktop</string>
 <key>CFBundleExecutable</key><string>DawnCommunity</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Dawn Community</string>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleVersion</key><string>18</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.13.5</string>
+<key>CFBundleShortVersionString</key><string>${version}</string>
+<key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
 </dict></plist>
 PLIST
+codesign --force --sign - "$dest/Resources/build/transport"
+codesign --force --sign - "$dest/Resources/build/keychain"
+if [ -f "$dest/Resources/node" ]; then
+  codesign --force --sign - "$dest/Resources/node"
+fi
 codesign --force --sign - "build/Dawn Community.app"
 codesign --verify --deep --strict "build/Dawn Community.app"
 touch "build/Dawn Community.app"
