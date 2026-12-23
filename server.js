@@ -3,13 +3,18 @@ import { randomBytes } from 'node:crypto'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { engine } from './engine.js'
 
 const root = dirname(fileURLToPath(import.meta.url))
 process.umask(0o077)
-process.env.PATH = join(root, '.tools/node_modules/.bin') + ':' + process.env.PATH
+const desktop = process.argv.includes('--desktop')
+const tools =
+  desktop && existsSync(join(root, 'tool-path'))
+    ? readFileSync(join(root, 'tool-path'), 'utf8')
+    : join(root, '.tools/node_modules/.bin')
+process.env.PATH = tools + ':' + process.env.PATH
 const home = process.env.COMMUNITY_HOME || join(homedir(), 'Library/Application Support/Dawn Community')
 // Hold the OS-backed lock until exit. Two servers must never fire the same schedule.
 mkdirSync(home, { mode: 0o700, recursive: true })
@@ -21,7 +26,11 @@ try {
   process.exit(1)
 }
 process.on('exit', () => guard.close())
-const app = engine(home)
+const app = engine(home, {
+  notify: (code) => {
+    if (desktop) process.stdout.write(code)
+  },
+})
 const secret = randomBytes(32).toString('hex')
 const files = new Map([
   ['/dawn.svg', ['dawn.svg', 'image/svg+xml']],
@@ -86,4 +95,4 @@ function stop() {
 }
 process.on('SIGTERM', stop)
 process.on('SIGINT', stop)
-if (process.argv.includes('--desktop')) process.stdin.resume().on('end', stop)
+if (desktop) process.stdin.resume().on('end', stop)

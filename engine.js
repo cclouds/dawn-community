@@ -25,7 +25,7 @@ function get(rows, key) {
   return item
 }
 const permissions = { run: 'ask', review: 'ask', comment: 'ask', timer: 'ask' }
-export function engine(home, { ghBase, now = Date.now } = {}) {
+export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {}) {
   mkdirSync(join(home, 'jobs'), { recursive: true, mode: 0o700 })
   const file = join(home, 'community.json')
   const s = existsSync(file)
@@ -163,11 +163,13 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
     execute(job, AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)]), save)
       .then(() => {
         job.status = 'review'
+        notify('J')
         message('event', agent + ' 交付待验收\n' + job.result, { job: key })
       })
       .catch((e) => {
         job.status = ctrl.signal.aborted ? 'cancelled' : 'failed'
         job.log += '\n' + e.message
+        if (job.status === 'failed') notify('F')
         message('event', agent + ' · ' + job.status + ' · ' + input.slice(0, 80), { job: key })
       })
       .finally(() => {
@@ -433,6 +435,7 @@ export function engine(home, { ghBase, now = Date.now } = {}) {
         message('event', t.text + ' · ' + t.status)
       }
       save()
+      notify(t.status === '已执行' ? 'T' : 'F')
     }
   }
   return {

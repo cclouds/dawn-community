@@ -244,3 +244,18 @@ test('fallback only before output, separate diagnostics and reported usage', asy
   await app.action({ op: 'removeModel', id: backup })
   assert.equal(app.state().models[0].fallback, '')
 })
+
+test('desktop alerts use status codes and do not repeat after restart', async (t) => {
+  const home = temp(t),
+    alerts = []
+  let time = Date.now()
+  const open = () => engine(home, { now: () => time, notify: (code) => alerts.push(code) })
+  const app = open()
+  await app.action({ op: 'policy', name: 'timer', mode: 'allow' })
+  await app.action({ op: 'schedule', text: 'private reminder', next: time + 100, repeat: 'once' })
+  time += 200
+  await app.tick()
+  await open().tick()
+  assert.deepEqual(alerts, ['T'])
+  assert.equal(open().state().messages[0].thread, 'main')
+})

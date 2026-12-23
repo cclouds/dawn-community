@@ -310,7 +310,7 @@ function settings() {
       .map(([name, path]) => `<div class="row">${name}<small>${esc(path) || '未安装'}</small></div>`)
       .join(
         '',
-      )}<p>请在终端完成对应 CLI 的登录。检测到命令只表示文件存在。</p></div><p>Dawn Community · v0.4.0　凭据随数据保存在当前用户专属文件中，未加密。</p></div>`
+      )}<p>请在终端完成对应 CLI 的登录。检测到命令只表示文件存在。</p></div><p>Dawn Community · v0.8.0　凭据随数据保存在当前用户专属文件中，未加密。</p></div>`
   )
 }
 function render(scroll = false) {
@@ -381,14 +381,18 @@ async function refresh(force = false) {
     next = await api(null, !force)
   if (!next || seq !== lastFetch) return
   const changed = String(next.version) !== stamp
+  const typing = document.activeElement.id === 'prompt'
+  const streaming = page === 'chat' && next.busy !== s?.busy
   s = next
   if (
     force ||
     !stamp ||
+    streaming ||
     (changed && !dialog.open && !document.activeElement.matches('input,textarea,select'))
   ) {
     stamp = String(s.version)
     render(page === 'chat')
+    if (typing && !dialog.open) $('#prompt')?.focus()
   } else {
     if ($('#stream')) {
       const a = $('article'),
@@ -397,7 +401,6 @@ async function refresh(force = false) {
       if (near) a.scrollTop = a.scrollHeight
     }
     for (const j of s.jobs) if ($('#log-' + j.id)) $('#log-' + j.id).textContent = j.log
-    if (!s.busy && $('#stream')) render(true)
   }
 }
 function edit(list, r = {}) {
@@ -541,6 +544,9 @@ async function send() {
   $('#chips').replaceChildren()
   draft = ''
   $('#prompt').value = ''
+  setTimeout(() => {
+    if (sending) refresh().catch((e) => toast(e.message))
+  }, 100)
   try {
     await act('chat', { text, files: sent, thread: target })
   } catch (e) {
@@ -767,9 +773,46 @@ document.onkeydown = (e) => {
     send().catch((err) => toast(err.message))
   }
 }
+let queuedAction
+window.desktopAction = (action) => {
+  if (!s) {
+    queuedAction = action
+    return
+  }
+  if (dialog.open) return toast('请先完成当前操作')
+  if (action === 'todos') return nav('todos')
+  if (action === 'main') return switchThread('main')
+  if (action === 'quick') {
+    modal(
+      '快速输入',
+      area('内容') + select('保存到', 'target', { todos: '待我处理', chat: 'D 主会话' }, 'todos'),
+      async (p) => {
+        if (p.target === 'todos') {
+          await act('todos', { text: p.text })
+          nav('todos')
+          toast('待办已保存')
+        } else {
+          if (!s.active) throw Error('请先连接模型')
+          if (s.busy || sending) throw Error('正在生成，请稍后再试')
+          switchThread('main')
+          if (draft || files.length) throw Error('主会话已有未发送草稿，请先处理')
+          draft = p.text
+          dialog.close()
+          await send()
+        }
+      },
+      '确认',
+    )
+    form.elements.text.focus()
+  }
+}
 async function poll() {
   try {
     await refresh()
+    if (queuedAction) {
+      window.desktopAction(queuedAction)
+      queuedAction = null
+    }
   } catch (e) {
     toast(e.message)
   }

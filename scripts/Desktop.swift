@@ -1,74 +1,271 @@
 import AppKit
+import Carbon
+import UserNotifications
 import WebKit
 
-final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
-    var window: NSWindow!
-    let backend = Process()
-    let input = Pipe()
-    var port: Int?
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        let root=Bundle.main.resourceURL!
-        let node=try! String(contentsOf:root.appendingPathComponent("runtime"),encoding:.utf8)
-        let app = NSApplication.shared
-        // 同一路径覆盖安装后，Dock 可能仍使用上次启动的图标。
-        if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
-           let icon = NSImage(contentsOf: root.appendingPathComponent(file)) {
-            app.applicationIconImage = icon
-            app.dockTile.display()
-        }
-        let menu=NSMenu()
-        app.mainMenu=menu
-        for (name,actions) in [("Dawn Community",[("退出",#selector(NSApplication.terminate(_:)),"q")]),("编辑",[("撤销",Selector(("undo:")),"z"),("剪切",#selector(NSText.cut(_:)),"x"),("拷贝",#selector(NSText.copy(_:)),"c"),("粘贴",#selector(NSText.paste(_:)),"v"),("全选",#selector(NSText.selectAll(_:)),"a")])] {
-            let sub=NSMenu(title:name)
-            menu.addItem(withTitle:name,action:nil,keyEquivalent:"").submenu=sub
-            for (title,action,key) in actions {sub.addItem(withTitle:title,action:action,keyEquivalent:key)}
-        }
-        let home=NSHomeDirectory()
-        backend.executableURL=URL(fileURLWithPath:node)
-        backend.arguments=[root.appendingPathComponent("server.js").path,"--desktop"]
-        var env=ProcessInfo.processInfo.environment
-        env["PATH"]=URL(fileURLWithPath:node).deletingLastPathComponent().path+":"+home+"/.local/bin:/opt/homebrew/bin:/usr/local/bin:"+(env["PATH"] ?? "/usr/bin:/bin")
-        backend.environment=env
-        let output=Pipe()
-        backend.standardOutput=output
-        backend.standardInput=input
-        do {try backend.run()} catch {NSAlert(error:error).runModal();app.terminate(nil);return}
-        let data=output.fileHandleForReading.availableData
-        guard let line=String(data:data,encoding:.utf8), let url=URL(string:line.trimmingCharacters(in:.whitespacesAndNewlines)),let p=url.port else {
-            let alert=NSAlert();alert.messageText="本地服务启动失败，请检查 Node 版本和数据目录。";alert.runModal();app.terminate(nil);return
-        }
-        port=p
-        window=NSWindow(contentRect:NSRect(x:0,y:0,width:1160,height:780),styleMask:[.titled,.closable,.miniaturizable,.resizable],backing:.buffered,defer:false)
-        window.minSize=NSSize(width:850,height:580)
-        window.title="Dawn Community"
-        window.center()
-        window.isReleasedWhenClosed=false
-        let config=WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
-        let view=WKWebView(frame:window.contentView!.bounds,configuration:config)
-        view.navigationDelegate=self
-        view.uiDelegate=self
-        window.contentView=view
-        view.load(URLRequest(url:url))
-        window.makeKeyAndOrderFront(nil)
-        app.activate(ignoringOtherApps:true)
+final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate,
+  UNUserNotificationCenterDelegate
+{
+  private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+  private var hotkey: EventHotKeyRef?
+  private var hotkeyHandler: EventHandlerRef?
+  private var alerts: NSMenuItem!
+  private var queued = ""
+  private var ready = false
+
+  func setupMenu() {
+    status.button?.image = NSImage(
+      systemSymbolName: "sunrise.fill", accessibilityDescription: "Dawn Community")
+    status.button?.toolTip = "Dawn Community"
+    let menu = NSMenu()
+    func add(_ title: String, _ action: Selector) -> NSMenuItem {
+      let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+      item.target = self
+      return item
     }
-    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
-        let panel=NSOpenPanel()
-        panel.allowsMultipleSelection=parameters.allowsMultipleSelection
-        panel.beginSheetModal(for:window){ response in completionHandler(response == .OK ? panel.urls:nil) }
+    _ = add("打开 Dawn Community", #selector(showWindow))
+    let quickItem = add("快速输入　⌃⌥D", #selector(quick))
+    _ = add("待我处理", #selector(todos))
+    menu.addItem(.separator())
+    alerts = add("桌面通知", #selector(toggleAlerts))
+    alerts.state = UserDefaults.standard.bool(forKey: "alerts") ? .on : .off
+    UNUserNotificationCenter.current().delegate = self
+    menu.addItem(.separator())
+    _ = add("退出 Dawn Community", #selector(quit))
+    status.menu = menu
+    var event = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    let result = InstallEventHandler(
+      GetApplicationEventTarget(),
+      { _, event, context in
+        guard let context, let event else { return OSStatus(eventNotHandledErr) }
+        var key = EventHotKeyID()
+        guard
+          GetEventParameter(
+            event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+            MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
+          key.signature == 0x4441_5743, key.id == 1
+        else { return OSStatus(eventNotHandledErr) }
+        let shell = Unmanaged<Shell>.fromOpaque(context).takeUnretainedValue()
+        DispatchQueue.main.async { shell.quick() }
+        return noErr
+      }, 1, &event, Unmanaged.passUnretained(self).toOpaque(), &hotkeyHandler)
+    if result != noErr
+      || RegisterEventHotKey(
+        UInt32(kVK_ANSI_D), UInt32(controlKey | optionKey),
+        EventHotKeyID(signature: 0x4441_5743, id: 1), GetApplicationEventTarget(), 0, &hotkey)
+        != noErr
+    {
+      quickItem.title = "快速输入（快捷键不可用）"
     }
-    func webView(_ webView:WKWebView,decidePolicyFor a:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void){
-        guard let u=a.request.url else {decisionHandler(.cancel);return}
-        if u.host=="127.0.0.1" && u.port==port {decisionHandler(.allow);return}
-        if u.scheme=="https" && a.navigationType == .linkActivated {NSWorkspace.shared.open(u)}
-        decisionHandler(.cancel)
+  }
+  @objc func quit() { NSApp.terminate(nil) }
+  @objc func showWindow() {
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+  func route(_ action: String) {
+    showWindow()
+    guard ready, let view = window.contentView as? WKWebView else {
+      queued = action
+      return
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {true}
-    func applicationWillTerminate(_ notification: Notification){input.fileHandleForWriting.closeFile()}
+    view.evaluateJavaScript("window.desktopAction('" + action + "')")
+  }
+  @objc func quick() { route("quick") }
+  @objc func todos() { route("todos") }
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    ready = true
+    if !queued.isEmpty {
+      route(queued)
+      queued = ""
+    }
+  }
+  @objc func toggleAlerts() {
+    if alerts.state == .on {
+      alerts.state = .off
+      UserDefaults.standard.set(false, forKey: "alerts")
+      return
+    }
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) {
+      allowed, _ in
+      DispatchQueue.main.async {
+        self.alerts.state = allowed ? .on : .off
+        UserDefaults.standard.set(allowed, forKey: "alerts")
+        if !allowed {
+          self.showWindow()
+          let alert = NSAlert()
+          alert.messageText = "请在系统设置的通知中允许 Dawn Community 发送通知。"
+          alert.runModal()
+        }
+      }
+    }
+  }
+  func receive(_ data: Data) {
+    guard UserDefaults.standard.bool(forKey: "alerts") else { return }
+    for byte in data {
+      guard
+        let text: [String] = [
+          84: ["定时提醒", "提醒已送达主会话"], 74: ["智能体任务", "任务状态已更新，请查看主会话"], 70: ["执行异常", "请在主会话中查看原因"],
+        ][Int(byte)]
+      else { continue }
+      let content = UNMutableNotificationContent()
+      content.title = text[0]
+      content.body = text[1]
+      content.sound = .default
+      UNUserNotificationCenter.current().add(
+        UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil),
+        withCompletionHandler: nil)
+    }
+  }
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    completionHandler([.banner, .sound])
+  }
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    DispatchQueue.main.async {
+      self.route("main")
+      completionHandler()
+    }
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    showWindow()
+    return true
+  }
+
+  var window: NSWindow!
+  let backend = Process()
+  let input = Pipe()
+  var port: Int?
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let root = Bundle.main.resourceURL!
+    let node = try! String(contentsOf: root.appendingPathComponent("runtime"), encoding: .utf8)
+    let app = NSApplication.shared
+    // 同一路径覆盖安装后，Dock 可能仍使用上次启动的图标。
+    if let file = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+      let icon = NSImage(contentsOf: root.appendingPathComponent(file))
+    {
+      app.applicationIconImage = icon
+      app.dockTile.display()
+    }
+    let menu = NSMenu()
+    app.mainMenu = menu
+    for (name, actions) in [
+      ("Dawn Community", [("退出", #selector(NSApplication.terminate(_:)), "q")]),
+      (
+        "编辑",
+        [
+          ("撤销", Selector(("undo:")), "z"), ("剪切", #selector(NSText.cut(_:)), "x"),
+          ("拷贝", #selector(NSText.copy(_:)), "c"), ("粘贴", #selector(NSText.paste(_:)), "v"),
+          ("全选", #selector(NSText.selectAll(_:)), "a"),
+        ]
+      ),
+    ] {
+      let sub = NSMenu(title: name)
+      menu.addItem(withTitle: name, action: nil, keyEquivalent: "").submenu = sub
+      for (title, action, key) in actions {
+        sub.addItem(withTitle: title, action: action, keyEquivalent: key)
+      }
+    }
+    let home = NSHomeDirectory()
+    backend.executableURL = URL(fileURLWithPath: node)
+    backend.arguments = [root.appendingPathComponent("server.js").path, "--desktop"]
+    var env = ProcessInfo.processInfo.environment
+    env["PATH"] =
+      URL(fileURLWithPath: node).deletingLastPathComponent().path + ":" + home
+      + "/.local/bin:/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+    backend.environment = env
+    let output = Pipe()
+    backend.standardOutput = output
+    backend.standardInput = input
+    do { try backend.run() } catch {
+      NSAlert(error: error).runModal()
+      app.terminate(nil)
+      return
+    }
+    var data = Data()
+    let reader = output.fileHandleForReading
+    while data.count < 256, let byte = reader.readData(ofLength: 1).first, byte != 10 {
+      data.append(byte)
+    }
+    guard let line = String(data: data, encoding: .utf8),
+      let url = URL(string: line.trimmingCharacters(in: .whitespacesAndNewlines)), let p = url.port
+    else {
+      let alert = NSAlert()
+      alert.messageText = "本地服务启动失败，请检查 Node 版本和数据目录。"
+      alert.runModal()
+      app.terminate(nil)
+      return
+    }
+    port = p
+    window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 1160, height: 780),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
+    )
+    window.minSize = NSSize(width: 850, height: 580)
+    window.title = "Dawn Community"
+    window.center()
+    window.isReleasedWhenClosed = false
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    let view = WKWebView(frame: window.contentView!.bounds, configuration: config)
+    view.navigationDelegate = self
+    view.uiDelegate = self
+    window.contentView = view
+    setupMenu()
+    reader.readabilityHandler = { [weak self] file in
+      let bytes = file.availableData
+      if bytes.isEmpty {
+        file.readabilityHandler = nil
+        return
+      }
+      DispatchQueue.main.async { self?.receive(bytes) }
+    }
+    view.load(URLRequest(url: url))
+    window.makeKeyAndOrderFront(nil)
+    app.activate(ignoringOtherApps: true)
+  }
+  func webView(
+    _ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void
+  ) {
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+    panel.beginSheetModal(for: window) { response in
+      completionHandler(response == .OK ? panel.urls : nil)
+    }
+  }
+  func webView(
+    _ webView: WKWebView, decidePolicyFor a: WKNavigationAction,
+    decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+  ) {
+    guard let u = a.request.url else {
+      decisionHandler(.cancel)
+      return
+    }
+    if u.host == "127.0.0.1" && u.port == port {
+      decisionHandler(.allow)
+      return
+    }
+    if u.scheme == "https" && a.navigationType == .linkActivated { NSWorkspace.shared.open(u) }
+    decisionHandler(.cancel)
+  }
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+  func applicationWillTerminate(_ notification: Notification) {
+    if let hotkey { UnregisterEventHotKey(hotkey) }
+    if let hotkeyHandler { RemoveEventHandler(hotkeyHandler) }
+    input.fileHandleForWriting.closeFile()
+  }
 }
-let app=NSApplication.shared
-let shell=Shell()
-app.delegate=shell
+let app = NSApplication.shared
+let shell = Shell()
+app.delegate = shell
 app.setActivationPolicy(.regular)
 app.run()
