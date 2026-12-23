@@ -1,0 +1,23 @@
+engine.js
+  s_2c423c1c4e0036::t_de77f3837ed522 187,372-458,481-484,506,510
+test/core.test.js
+  s_2c423c1c4e0036::t_4a39e41de9b33e 270-293
+web/app.js
+  s_2c423c1c4e0036::t_83a9592f6742b5 288-290,292-293,297,735,740-752
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "9dcfb86677eed713bc702fc71b11380f9e75f233",
+  "prompts": {},
+  "sessions": {
+    "s_2c423c1c4e0036": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ad5-08fa-76a1-8e84-ea2ded71834c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  }
+}
