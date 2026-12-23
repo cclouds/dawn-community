@@ -1,3 +1,4 @@
+import { dataCenter } from './data-center.js'
 import { redact } from './credentials.js'
 import { openStorage } from './storage.js'
 import { localError } from './errors.js'
@@ -5,7 +6,7 @@ import { backup, restore } from './backup.js'
 import { canonical, recall, priority } from './web/planner.js'
 import { attachments } from './attachments.js'
 import { randomUUID as id } from 'node:crypto'
-import { realpathSync, mkdirSync, writeFileSync, renameSync } from 'node:fs'
+import { realpathSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { commands, executable, repository, execute } from './agents.js'
 import { requestModel } from './services.js'
@@ -52,6 +53,7 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
   )
   const s = store.state
   const snapshot = () => backup({ ...s, messages: store.all() })
+  const center = dataCenter(home, store, snapshot, now)
   s.usage ??= {}
   const language = () => s.language || 'zh'
   const L = (zh, en) => (language() === 'en' ? en : zh)
@@ -237,14 +239,57 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
     if (op === 'search') return store.search(text(data.term, 500))
     if (op === 'history') return store.page(get(s.threads, data.thread).id, data.before, data.anchor)
     if (op === 'jobDetail') return get(s.jobs, key)
+    if (op === 'storage') return center.info()
+    if (op === 'localBackup') {
+      center.write('manual.json')
+      return
+    }
+    if (op === 'removeBackup') {
+      center.remove(data.name)
+      return
+    }
+    if (op === 'autoBackup') {
+      const previous = s.autoBackup
+      s.autoBackup = !!data.enabled
+      try {
+        center.dailyBackup(true)
+        save()
+      } catch (e) {
+        s.autoBackup = previous
+        throw e
+      }
+      return
+    }
+    if (op === 'cleanup' || op === 'cleanupPreview') {
+      check([30, 90, 365].includes(data.days))
+      const cutoff = data.cutoff ?? now() - data.days * 86400000
+      check(Number.isSafeInteger(cutoff) && cutoff > 0 && cutoff <= now() - data.days * 86400000)
+      const count = center.count(cutoff)
+      if (op === 'cleanupPreview') return { cutoff, count }
+      check(!chat && !running.size && !s.timers.some((t) => t.status === '运行中'), '请等待执行结束')
+      check(count && count === data.count && version === data.version, '记录已变更，请刷新')
+      center.cleanup(cutoff)
+      version++
+      return
+    }
+    if (op === 'preview') {
+      const next = restore(data.name ? center.read(data.name) : data.backup, s)
+      return {
+        messages: next.messages.length,
+        threads: next.threads.length,
+        memory: next.memory.length,
+        todos: next.todos.length,
+        timers: next.timers.length,
+        theme: next.theme,
+        language: next.language,
+      }
+    }
     if (op === 'backup') return snapshot()
     if (op === 'restore') {
       check(!chat && !running.size && !s.timers.some((t) => t.status === '运行中'), '请等待执行结束')
-      const { messages, ...next } = restore(data.backup, s)
-      const previous = snapshot()
+      const { messages, ...next } = restore(data.name ? center.read(data.name) : data.backup, s)
+      center.write('before-restore.json')
       const original = { ...s }
-      writeFileSync(join(home, 'before-restore.json.tmp'), JSON.stringify(previous), { mode: 0o600 })
-      renameSync(join(home, 'before-restore.json.tmp'), join(home, 'before-restore.json'))
       store.replace(messages)
       Object.assign(s, next)
       tickets.clear()
@@ -724,6 +769,22 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
     if (!t.retryAt) notify(run.status === 'done' ? 'T' : 'F')
   }
   async function tick() {
+    try {
+      center.dailyBackup()
+      if (s.backupFailed) {
+        delete s.backupFailed
+        save()
+      }
+    } catch {
+      if (!s.backupFailed) {
+        s.backupFailed = true
+        message(
+          'event',
+          L('自动备份失败，请检查磁盘空间和权限', 'Backup failed. Check disk space and permissions.'),
+        )
+        save()
+      }
+    }
     if (s.policies.timer === 'deny') return
     const due = s.timers.filter(
       (t) => t.status !== '运行中' && (t.retryAt != null ? t.retryAt <= now() : t.enabled && t.next <= now()),

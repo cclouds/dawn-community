@@ -1,3 +1,4 @@
+import { maxBackup } from './data-center.js'
 import { localError } from './errors.js'
 import http from 'node:http'
 import { randomBytes } from 'node:crypto'
@@ -78,14 +79,18 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('ETag', tag)
       return res.end(JSON.stringify(state))
     }
-    if (req.url !== '/action' || req.method !== 'POST') return res.writeHead(404).end()
-    let body = ''
+    const upload = ['/restore', '/preview'].includes(req.url)
+    if ((!upload && req.url !== '/action') || req.method !== 'POST') return res.writeHead(404).end()
+    let body = '',
+      bytes = 0
     req.setEncoding('utf8')
     for await (const d of req) {
       body += d
-      if (body.length > 9000000) throw Error('请求过大')
+      bytes += Buffer.byteLength(d)
+      if (upload ? bytes > maxBackup : body.length > 9000000) throw Error('请求过大')
     }
-    const result = await app.action(JSON.parse(body))
+    const parsed = JSON.parse(body)
+    const result = await app.action(upload ? { op: req.url.slice(1), backup: parsed } : parsed)
     res.end(JSON.stringify(result || {}))
   } catch (e) {
     res.writeHead(400).end(JSON.stringify({ error: localError(app.language(), e.message), ticket: e.ticket }))
@@ -94,7 +99,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(0, '127.0.0.1', () => {
   console.log('http://127.0.0.1:' + server.address().port + '/#' + secret)
   setInterval(() => app.tick().catch((e) => console.error(e.message)), 3000)
-  void app.tick()
+  void app.tick().catch((e) => console.error(e.message))
 })
 function stop() {
   app.stop()

@@ -78,7 +78,8 @@ function toast(msg) {
   toastId = setTimeout(() => ($('#toast').hidden = true), 4200)
 }
 async function api(body, cache = false) {
-  const res = await fetch(body ? '/action' : '/state', {
+  const upload = body && Object.hasOwn(body, 'backup') && ['restore', 'preview'].includes(body.op)
+  const res = await fetch(upload ? '/' + body.op : body ? '/action' : '/state', {
     method: body ? 'POST' : 'GET',
     headers: {
       ...(cache && stamp ? { 'If-None-Match': '"' + stamp + '"' } : {}),
@@ -88,7 +89,7 @@ async function api(body, cache = false) {
       Authorization: 'Bearer ' + secret,
       'Content-Type': 'application/json',
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? JSON.stringify(upload ? body.backup : body) : undefined,
   })
   if (res.status === 304) return null
   if (res.status === 403)
@@ -403,6 +404,59 @@ function welcome() {
  <p>${L('先试试本地待办。连接模型后可对话，启用的记忆会随问题发给模型。执行代码任务前请检查权限。', 'Start with local to-dos. Chat sends enabled memories to your model. Review permissions before running code tasks.')}</p>
  <div class="actions">${btn('startHere', L('创建首条待办', 'Create first to-do'), 'todos', 'primary')}${btn('startHere', L('设置模型', 'Set up model'), 'settings')}${btn('startHere', L('跳过', 'Skip'))}</div></div>`
 }
+async function previewBackup(source) {
+  const item = await api({ op: 'preview', ...source })
+  const line = [
+    item.threads + L(' 个会话', ' chats'),
+    item.messages + L(' 条消息', ' messages'),
+    item.todos + L(' 条待办', ' tasks'),
+    item.memory + L(' 条记忆', ' memories'),
+    item.timers + L(' 个计划', ' schedules'),
+    item.language,
+    item.theme,
+  ].join(' · ')
+  if (
+    await confirmIt(
+      L('恢复预览', 'Restore preview') +
+        '\n' +
+        line +
+        '\n' +
+        L(
+          '仅恢复可信备份。现有数据和未发送草稿将被替换，恢复的计划全部暂停。继续？',
+          'Only restore trusted backups. Replace current data and unsent drafts? Restored schedules will be paused.',
+        ),
+    )
+  ) {
+    await api({ op: 'restore', ...source })
+    location.reload()
+  }
+}
+async function storagePanel() {
+  const info = await api({ op: 'storage' })
+  const size = (n) =>
+    n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB'
+  const copyName = (name) =>
+    ({
+      'manual.json': L('手动备份', 'Manual'),
+      'before-restore.json': L('恢复前', 'Before restore'),
+      'before-cleanup.json': L('清理前', 'Before cleanup'),
+    })[name] || name.slice(6, -5)
+  modal(
+    L('数据管理', 'Data management'),
+    `
+ <p>${info.messages} ${L('条消息', 'messages')} · SQLite ${size(info.dbBytes)} · ${L('备份', 'Backups')} ${size(info.backups)} · ${L('迁移源文件', 'Legacy file')} ${size(info.legacyBytes)}</p>
+ <small>${L('统计不含代码副本。备份以明文保存在本机，运行期间每天备份一次，保留最近 7 份每日备份。手动备份只保留最新一份。', 'Excludes working copies. Plaintext backups are stored locally. Keep seven daily copies while running and one manual copy.')}</small>
+ <div class="actions">${btn('autoBackup', s.autoBackup ? L('关闭每日备份', 'Disable daily backup') : L('开启每日备份', 'Enable daily backup'))}${btn('localBackup', L('立即备份', 'Back up now'))}</div>
+ ${s.backupFailed ? L('上次自动备份失败', 'Last automatic backup failed') : ''}
+ ${info.copies.map((c) => `<div class="row"><strong>${copyName(c.name)}</strong><small>${when(c.at)} · ${size(c.bytes)}</small><div class="spacer"></div>${btn('restoreCopy', L('恢复', 'Restore'), c.name)}${btn('removeBackup', L('删除', 'Delete'), c.name, 'danger')}</div>`).join('')}
+ <hr><small>${L('清理所有会话的历史消息，执行前自动备份。', 'Clean older messages across all chats. A backup is created first.')}</small>
+ <div class="actions">${[30, 90, 365].map((days) => btn('cleanup', days + L(' 天前', ' days ago'), days)).join('')}</div>`,
+    () => {},
+    L('完成', 'Done'),
+  )
+  $('#close').hidden = true
+}
+
 function settings() {
   return (
     `<div class="settings"><div class="bar"><h2>${L('外观', 'Appearance')}</h2>${languagePicker()}</div><div class="card row">${L('主题', 'Theme')}<div class="spacer"></div><select id="theme" aria-label="${L('主题', 'Theme')}">${[
@@ -437,7 +491,7 @@ function settings() {
       )
       .join('')}</div>
     <h2>GitHub</h2><div class="card"><div class="row">${s.hasToken ? L('Token 已设置', 'Token configured') : L('未设置 Token', 'Token not configured')}<div class="spacer"></div>${btn('token', L('设置 Token', 'Settings Token'))}${s.hasToken ? btn('clearToken', L('清除 Token', 'Clear Token')) : ''}</div></div>
-    <h2>${L('备份与恢复', 'Backup and restore')}</h2><div class="card"><p>${L('明文文件含会话、记忆、待办、定时任务、语言与主题。密钥、仓库、模型和执行记录仅留本机。请妥善保存。', 'Plaintext includes conversations, memories, to-dos, schedules, language and theme. Keys, repositories, models and run history stay on this device. Store securely.')}</p><div class="actions">${btn('backup', L('导出备份', 'Export backup'))}${btn('restore', L('恢复备份', 'Restore backup'))}<input id="restoreFile" hidden type="file" accept=".json"></div></div>
+    <h2>${L('备份与恢复', 'Backup and restore')}</h2><div class="card"><p>${L('明文文件含会话、记忆、待办、定时任务、语言与主题。密钥、仓库、模型和执行记录仅留本机。请妥善保存。', 'Plaintext includes conversations, memories, to-dos, schedules, language and theme. Keys, repositories, models and run history stay on this device. Store securely.')}</p><div class="actions">${btn('storage', L('数据管理', 'Data management'))}${btn('backup', L('导出备份', 'Export backup'))}${btn('restore', L('恢复备份', 'Restore backup'))}<input id="restoreFile" hidden type="file" accept=".json"></div></div>
     <h2>${L('智能体', 'Agent')} CLI</h2><div class="card">${Object.entries(s.tools)
       .map(
         ([name, path]) =>
@@ -445,7 +499,7 @@ function settings() {
       )
       .join(
         '',
-      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.12.0　${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</p></div>`
+      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.13.5　${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</p></div>`
   )
 }
 function render(scroll = false) {
@@ -830,9 +884,43 @@ async function click(a, k) {
       if (k) nav(k)
       if (k === 'todos') edit(k)
       return
+    case 'storage':
+      return storagePanel()
+    case 'autoBackup':
+      await act(a, { enabled: !s.autoBackup })
+      return storagePanel()
+    case 'localBackup':
+      await api({ op: a })
+      return storagePanel()
+    case 'removeBackup':
+      if (await confirmIt(L('永久删除这份本地备份？', 'Permanently delete this local copy?')))
+        await api({ op: a, name: k })
+      return storagePanel()
+    case 'restoreCopy':
+      return previewBackup({ name: k })
+    case 'cleanup': {
+      const days = Number(k)
+      const version = s.version
+      const preview = await api({ op: 'cleanupPreview', days })
+      if (!preview.count) return toast(L('没有符合条件的消息', 'No matching messages'))
+      if (
+        await confirmIt(
+          L('将清理历史消息，数量为 ', 'Delete older messages across all chats, total ') +
+            preview.count +
+            L(
+              '。清理前会保存一份本地备份，覆盖上次清理前的备份。',
+              ' . A local copy will replace the previous cleanup backup.',
+            ),
+        )
+      ) {
+        await act(a, { ...preview, days, version })
+      }
+      return storagePanel()
+    }
     case 'backup': {
       const raw = JSON.stringify(await api({ op: a }))
-      if (raw.length > 8900000) throw Error(L('备份超过大小上限', 'Backup exceeds size limit'))
+      if (new Blob([raw]).size > 128 * 1024 * 1024)
+        throw Error(L('备份超过大小上限', 'Backup exceeds size limit'))
       const native = window.webkit?.messageHandlers?.backup
       if (native) return native.postMessage(raw)
       const link = document.createElement('a')
@@ -1103,31 +1191,8 @@ document.onchange = async (e) => {
       const file = el.files[0]
       el.value = ''
       if (!file) return
-      if (file.size > 36000000) throw Error(L('备份超过大小上限', 'Backup exceeds size limit'))
-      const backup = JSON.parse(await file.text())
-      if (backup?.format !== 'dawn-community/1')
-        throw Error(L('无效的社区版备份', 'Invalid Community backup'))
-      if (
-        await confirmIt(
-          L(
-            '仅恢复可信备份。当前会话、记忆、待办和计划将被替换，恢复的计划全部暂停。继续？',
-            'Only restore a trusted backup. Replace chats, memories, to-dos and schedules? All restored schedules will be paused.',
-          ) +
-            '\n' +
-            backup.messages.length +
-            L(' 条消息 · ', ' messages · ') +
-            backup.todos.length +
-            L(' 条待办 · ', ' to-dos · ') +
-            backup.memory.length +
-            L(' 条记忆 · ', ' memories · ') +
-            backup.timers.length +
-            L(' 个计划', ' schedules'),
-        )
-      ) {
-        await api({ op: 'restore', backup })
-        location.reload()
-      }
-      return
+      if (file.size > 128 * 1024 * 1024) throw Error(L('备份超过 128 MB', 'Backup exceeds 128 MB'))
+      return await previewBackup({ backup: JSON.parse(await file.text()) })
     }
     if (el.id === 'files') {
       const picked = [...el.files],

@@ -228,6 +228,12 @@ try {
   await wait('This memory already exists')
   await button('Cancel')
   await button('Settings')
+  await button('Data management')
+  await button('Enable daily backup')
+  await wait('Disable daily backup')
+  await button('Back up now')
+  await wait('Manual')
+  await button('Done')
   const download = page.waitForEvent('download')
   await button('Export backup')
   const path = await (await download).path()
@@ -243,6 +249,58 @@ try {
   await button('Schedules')
   await wait('test-plan')
   await page.screenshot({ path: join(screenshots, 'english.png') })
+  const archive = JSON.parse(raw)
+  const large = {
+    ...archive,
+    messages: Array.from({ length: 10 }, () => ({
+      id: crypto.randomUUID(),
+      thread: 'main',
+      at: 1,
+      role: 'assistant',
+      content: 'x'.repeat(910000),
+    })),
+  }
+  const result = await page.evaluate(async (payload) => {
+    const res = await fetch('/preview', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + sessionStorage.getItem('session') },
+      body: JSON.stringify(payload),
+    })
+    return res.json()
+  }, large)
+  assert.equal(result.messages, 10)
+  archive.messages = Array.from({ length: 105 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    thread: 'main',
+    at: Date.now() - (i < 5 ? 100 : 0) * 86400000,
+    role: 'user',
+    content: 'history-sample-' + i,
+  }))
+  await button('Settings')
+  await page.locator('#restoreFile').setInputFiles({
+    name: 'archive.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(archive)),
+  })
+  await button('Confirm')
+  await wait('history-sample-104')
+  assert.equal(await page.locator('.msg').count(), 50)
+  await button('Older messages')
+  await wait('history-sample-5')
+  await button('Search')
+  await fill('query', 'history-sample-0')
+  await page.locator('#hits button').first().click()
+  await page.locator('.found').waitFor()
+  await wait('history-sample-0')
+  await button('Latest')
+  await wait('history-sample-104')
+  await button('Settings')
+  await button('Data management')
+  await button('30 days ago')
+  await button('Confirm')
+  await wait('Before cleanup')
+  assert.equal(state().messages.length, 100)
+  await page.screenshot({ path: join(screenshots, 'data.png') })
   assert.deepEqual(errors, [])
   console.log('UI OK')
 } catch (e) {

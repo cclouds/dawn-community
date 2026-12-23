@@ -134,3 +134,40 @@ test('interrupted local run recovers once; ambiguous AI run waits for explicit r
   await assert.rejects(other.action(request))
   assert.equal(timer.history[0].status, 'failed')
 })
+test('daily rotation, cleanup safety copy, preview and local undo after restart', async (t) => {
+  const home = temp(t)
+  let time = Date.now()
+  const rows = [time - 180 * 86400000, time].map((at) => ({
+    id: crypto.randomUUID(),
+    role: 'user',
+    content: 'history',
+    at,
+  }))
+  writeFileSync(join(home, 'community.json'), JSON.stringify(legacy(rows)))
+  const app = engine(home, { now: () => time })
+  await app.action({ op: 'autoBackup', enabled: true })
+  for (let i = 0; i < 9; i++) {
+    time += 86400000
+    await app.tick()
+  }
+  const info = await app.action({ op: 'storage' })
+  assert.equal(info.copies.length, 7)
+  assert.ok(info.backups > 0 && info.dbBytes > 0)
+  const preview = await app.action({ op: 'cleanupPreview', days: 30 })
+  assert.equal(preview.count, 1)
+  await app.action({ op: 'cleanup', days: 30, ...preview, version: app.state().version })
+  assert.equal(app.state().messages.length, 1)
+  const reopened = engine(home)
+  const name = 'before-cleanup.json'
+  assert.equal((await reopened.action({ op: 'preview', name })).messages, 2)
+  assert.equal(reopened.state().messages.length, 1)
+  await reopened.action({ op: 'restore', name })
+  assert.equal(reopened.state().messages.length, 2)
+  await assert.rejects(reopened.action({ op: 'removeBackup', name: 'community.sqlite' }))
+  await reopened.action({ op: 'removeBackup', name })
+  assert.ok(!reopened.state().messages.some((m) => m.content.includes('secret')))
+  assert.equal(
+    (await reopened.action({ op: 'storage' })).copies.some((f) => f.name === name),
+    false,
+  )
+})
