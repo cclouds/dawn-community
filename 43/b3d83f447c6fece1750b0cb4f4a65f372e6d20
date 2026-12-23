@@ -1,0 +1,49 @@
+README.md
+  s_2c423c1c4e0036::t_a0338cc49e821d 14,18,21,25-33
+docs/features.md
+  s_2c423c1c4e0036::t_b93e8bf241f25b 28-45
+engine.js
+  s_7b19cd3aefbe91::t_62232dcabbfd88 28,166,172,438
+package-lock.json
+  s_7b19cd3aefbe91::t_6d90c57798b8f5 3,9
+package.json
+  s_7b19cd3aefbe91::t_02f36733733435 3
+scripts/Desktop.swift
+  s_2c423c1c4e0036::t_9b599d256bc348 2-3,6-100,102-265,267-269
+scripts/build.sh
+  s_2c423c1c4e0036::t_e4119e5026a6d0 12-15,20-21,29,31,36,38
+server.js
+  s_2c423c1c4e0036::t_24e8da23f1d9f3 6,12-17,29-33,98
+test/bundle.js
+  s_2c423c1c4e0036::t_fd3aa696cb3e2b 1-44
+test/core.test.js
+  s_2c423c1c4e0036::t_391beca134c226 247-261
+test/desktop.js
+  s_2c423c1c4e0036::t_765019818e1aa4 21,77,166-175
+web/app.js
+  s_2c423c1c4e0036::t_86a24bb1644764 313,384-385,390,395,547-549,776-808,812-815
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "43b3d83f447c6fece1750b0cb4f4a65f372e6d20",
+  "prompts": {},
+  "sessions": {
+    "s_2c423c1c4e0036": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ad5-08fa-76a1-8e84-ea2ded71834c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    },
+    "s_7b19cd3aefbe91": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2632f-2a55-7de3-97a8-f7be289e20a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  }
+}
