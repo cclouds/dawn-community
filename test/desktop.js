@@ -12,7 +12,11 @@ console.log(screenshots)
 const model = createServer(async (req, res) => {
   let raw = ''
   for await (const chunk of req) raw += chunk
-  const answer = JSON.parse(raw).messages[0].content.includes('jasmine') ? 'tea-ready' : 'OK'
+  const answer = raw.includes('markdown-check')
+    ? '## 结果\n\n**通过**\n\n```js\nconst answer = 42\n```\n<script>window.bad=1</script>'
+    : JSON.parse(raw).messages[0].content.includes('jasmine')
+      ? 'tea-ready'
+      : 'OK'
   res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: answer } }] }) + '\n\n')
   setTimeout(() => res.end('data: [DONE]\n\n'), 400)
 })
@@ -131,6 +135,34 @@ try {
   assert.ok(state().todos[0].done)
   assert.equal(state().jobs.length, 1)
   assert.equal(state().jobs[0].status, 'done')
+  await button('设置')
+  await page.selectOption('#theme', 'dark')
+  await page.waitForSelector('html[data-theme=dark]')
+  await button('＋ 新会话')
+  await fill('title', '图文测试')
+  await button('保存')
+  await page
+    .locator('#files')
+    .setInputFiles({ name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('markdown-check') })
+  await wait('notes.md ×')
+  await page.locator('#prompt').fill('在这里搜索')
+  await button('发送')
+  await page.waitForSelector('.assistant .hljs-keyword')
+  assert.equal(await page.locator('.assistant h2').innerText(), '结果')
+  assert.equal(await page.locator('.assistant script').count(), 0)
+  assert.ok(!JSON.stringify(state()).includes('markdown-check'))
+  await page.screenshot({ path: join(screenshots, 'thread.png') })
+  await button('主会话')
+  await button('搜索')
+  await fill('query', '在这里搜索')
+  await page.locator('#hits button').first().click()
+  await page.waitForSelector('.found')
+  await button('改名')
+  await fill('title', '已修改')
+  await button('保存')
+  await page.locator('header [data-act=deleteThread]').click()
+  await button('确认')
+  await wait('tea-ready')
   assert.deepEqual(errors, [])
   console.log('UI OK')
 } catch (e) {

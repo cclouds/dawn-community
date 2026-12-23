@@ -598,3 +598,46 @@ a:focus-visible {
 .hljs-comment {
   color: #a8abc1;
 }
+[hidden] {
+  display: none !important;
+}
+.sessions {
+  margin-top: 16px;
+  gap: 0;
+}
+nav .sessions button,
+nav .sessions small {
+  font-size: 12px;
+  width: auto;
+  padding: 5px;
+  margin: 0;
+}
+nav button span,
+header strong,
+#chips button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#chips button {
+  max-width: 200px;
+  font-size: 12px;
+  display: inline-block;
+}
+#hits {
+  display: grid;
+  gap: 6px;
+  max-height: 45vh;
+  overflow: auto;
+}
+#hits button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  justify-content: start;
+}
+.found {
+  outline: 2px solid var(--violet);
+  outline-offset: 6px;
+  border-radius: 8px;
+}

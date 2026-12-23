@@ -1,3 +1,4 @@
+import { withFiles } from './attachments.js'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -90,6 +91,7 @@ async function* bytes(url, headers, body, mode, signal) {
   }
 }
 export async function generate(model, key, messages, onText, signal = AbortSignal.timeout(1800000)) {
+  messages = withFiles(model.type, messages, messages.at(-1)?.files)
   let url = model.url,
     headers = { 'Content-Type': 'application/json' },
     payload
@@ -101,7 +103,10 @@ export async function generate(model, key, messages, onText, signal = AbortSigna
     payload = {
       contents: messages
         .filter((m) => m.role !== 'system')
-        .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        .map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: Array.isArray(m.content) ? m.content : [{ text: m.content }],
+        })),
     }
     if (messages[0].role === 'system') payload.systemInstruction = { parts: [{ text: messages[0].content }] }
   } else if (model.type === 'responses') {

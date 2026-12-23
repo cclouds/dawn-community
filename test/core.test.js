@@ -171,3 +171,39 @@ test('CLI dispatch, isolated diff, acceptance, cancellation and policy denial', 
   for (let i = 0; i < 100 && app.state().jobs[0].status === 'running'; i++) await sleep(40)
   assert.equal(app.state().jobs[0].status, 'cancelled')
 })
+
+test('thread boundaries, transient documents and multimodal provider formats', async (t) => {
+  const home = temp(t)
+  let request
+  const url = await serve(t, (req, res, body) => {
+    request = body
+    res.end('data: {"choices":[{"delta":{"content":"ack"}}]}\n\n')
+  })
+  const app = engine(home)
+  await app.action({ ...model, url })
+  await app.action({ op: 'chat', text: 'main only' })
+  const image = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+  const files = [
+    { name: 'pixel.png', data: image },
+    { name: 'note.md', data: Buffer.from('transient-data').toString('base64') },
+  ]
+  for (const type of ['chat', 'responses', 'gemini']) {
+    await app.action({ ...model, url, type })
+    const { id: thread } = await app.action({ op: 'newThread', title: type })
+    await app.action({ op: 'chat', thread, text: 'local', files })
+    const raw = JSON.stringify(request)
+    assert.ok(raw.includes('transient-data') && raw.includes(image) && !raw.includes('main only'))
+    assert.ok(raw.includes({ chat: 'image_url', responses: 'input_image', gemini: 'inlineData' }[type]))
+    await app.action({ op: 'chat', thread, text: 'next' })
+    assert.ok(!JSON.stringify(request).includes(image))
+    await app.action({ op: 'clear', thread })
+    await app.action({ op: 'deleteThread', id: thread })
+  }
+  await assert.rejects(
+    app.action({ op: 'chat', text: 'x', files: [{ name: 'junk.exe', data: 'aGk=' }] }),
+    /UTF-8/,
+  )
+  const state = engine(home).state()
+  assert.equal(state.messages.length, 2)
+  assert.equal(state.threads.length, 1)
+})

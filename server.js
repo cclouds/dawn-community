@@ -66,7 +66,7 @@ const server = http.createServer(async (req, res) => {
     req.setEncoding('utf8')
     for await (const d of req) {
       body += d
-      if (body.length > 300000) throw Error('请求过大')
+      if (body.length > 9000000) throw Error('请求过大')
     }
     const result = await app.action(JSON.parse(body))
     res.end(JSON.stringify(result || {}))

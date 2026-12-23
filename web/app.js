@@ -133,8 +133,52 @@ const landscape = `<svg class="land" viewBox="0 0 710 154" role="img" aria-label
 <path fill="url(#hill)" d="M0 77q75 9 162 54t261 16Q606 148 710 85v70H0Z"/>
 <path fill="#565a90" d="M0 121q160-15 285 34H0M710 112q-60 4-170 43h170"/>
 <path d="M270 47q8-2 12 4 3-7 11-8m10-12q5 0 8 4 3-5 8-5m-70 31q5-1 8 3 2-4 7-5" stroke="#767294" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>`
+let thread = 'main',
+  files = []
+const drafts = new Map()
+function switchThread(id) {
+  drafts.set(thread, { draft, files })
+  thread = id
+  draft = drafts.get(id)?.draft || ''
+  files = drafts.get(id)?.files || []
+  nav('chat')
+}
+function search() {
+  modal(
+    '搜索会话和消息',
+    input('关键词', 'query', '', 'search', 'required') + '<div id="hits"></div>',
+    () => {},
+    '关闭',
+  )
+  const q = $('#form [name=query]')
+  q.oninput = () => {
+    const term = q.value.trim().toLowerCase()
+    const results = []
+    if (term) {
+      for (const t of s.threads)
+        if (t.title.toLowerCase().includes(term)) results.push(btn('openThread', esc(t.title), t.id))
+      for (let i = s.messages.length - 1; i >= 0 && results.length < 80; i--) {
+        const m = s.messages[i],
+          pos = m.content.toLowerCase().indexOf(term)
+        if (pos >= 0)
+          results.push(
+            btn(
+              'hit',
+              esc(s.threads.find((t) => t.id === m.thread)?.title) +
+                ' · ' +
+                esc(m.content.slice(Math.max(0, pos - 25), pos + 60)),
+              m.id,
+            ),
+          )
+      }
+    }
+    $('#hits').innerHTML = results.join('') || (term ? '未找到消息' : '')
+  }
+  q.focus()
+}
 function chat() {
-  if (!s.messages.length)
+  const rows = s.messages.filter((m) => m.thread === thread)
+  if (!rows.length)
     return `<div class="welcome">${landscape}<h1>今天想从哪里开始？</h1><p>${s.active ? '和 D 对话，或把一件事交给智能体。' : '先连接一个模型，或直接使用本地待办和提醒。'}</p><div class="grid">${[
       [
         s.active ? 'memory' : 'settings',
@@ -148,13 +192,13 @@ function chat() {
       .join('')}</div></div>`
   return (
     '<div class="chat">' +
-    s.messages
+    rows
       .map(
         (m) =>
-          `<div class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: '我', assistant: 'D', event: '动态' }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div><div>${btn('remember', '存入记忆', m.id, 'flat')}${btn('todoFrom', '转为待办', m.id, 'flat')}${m.job ? btn('goJob', '查看任务', m.job, 'flat') : ''}</div></div>`,
+          `<div id="msg-${m.id}" class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: '我', assistant: 'D', event: '动态' }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div>${(m.attachments || []).map((n) => tag(n)).join(' ')}<div>${btn('remember', '存入记忆', m.id, 'flat')}${btn('todoFrom', '转为待办', m.id, 'flat')}${m.job ? btn('goJob', '查看任务', m.job, 'flat') : ''}</div></div>`,
       )
       .join('') +
-    (s.busy
+    (s.busyThread === thread
       ? `<div class="msg"><strong>D</strong><div class="body" id="stream">${esc(s.partial) || '正在生成…'}</div></div>`
       : '') +
     '</div>'
@@ -259,34 +303,59 @@ function settings() {
 }
 function render(scroll = false) {
   document.documentElement.dataset.theme = s.theme || 'system'
+  if (!s.threads.some((t) => t.id === thread)) {
+    thread = 'main'
+    draft = ''
+    files = []
+  }
   const old = $('article').scrollTop
   const nav = (k) =>
     btn(
       'nav',
       icon(k) + names[k] + (k === 'todos' ? '<b>' + s.todos.filter((x) => !x.done).length + '</b>' : ''),
       k,
-      k === page ? 'on' : '',
+      k === page && (k !== 'chat' || thread === 'main') ? 'on' : '',
     )
   $('nav').innerHTML =
     ['chat', 'todos', 'memory', 'timers'].map(nav).join('') +
     '<small>开发</small>' +
     nav('jobs') +
-    nav('github')
+    nav('github') +
+    '<div class="row sessions"><small>对话</small><div class="spacer"></div>' +
+    btn('search', '搜索', '', 'flat') +
+    btn('newThread', '＋ 新会话', '', 'flat') +
+    '</div>' +
+    s.threads
+      .slice(1)
+      .reverse()
+      .map((t) =>
+        btn(
+          'openThread',
+          '<span>' + esc(t.title) + '</span>',
+          t.id,
+          page === 'chat' && t.id === thread ? 'on' : '',
+        ),
+      )
+      .join('')
   $('footer').innerHTML = nav('settings') + '<div class="status"><i class="dot"></i>本地服务已连接</div>'
   $('header').innerHTML =
     '<strong>' +
-    names[page] +
+    (page === 'chat' ? esc(s.threads.find((t) => t.id === thread).title) : names[page]) +
     '</strong><div class="spacer"></div>' +
     (page === 'chat'
-      ? (s.models.length
+      ? (thread === 'main'
+          ? ''
+          : btn('renameThread', '改名') + btn('deleteThread', '删除', '', 'flat danger')) +
+        (s.models.length
           ? `<select id="models" aria-label="默认模型">${s.models.map((m) => opt(m.id, m.name + ' · ' + m.model, s.active)).join('')}</select>`
-          : btn('addModel', '＋ 连接模型')) + (s.messages.length ? btn('clear', '清空', '', 'flat') : '')
+          : btn('addModel', '＋ 连接模型')) +
+        (s.messages.some((m) => m.thread === thread) ? btn('clear', '清空', '', 'flat') : '')
       : '')
   $('article').innerHTML =
     '<div class="wrap">' + ({ chat, settings, github, jobs }[page] || list)() + '</div>'
   $('#bottom').innerHTML =
     page === 'chat'
-      ? `<div class="compose"><textarea id="prompt" placeholder="给 D 发消息…"></textarea><div class="row">${btn('fromPrompt', '＋ 新建待办', '', 'flat')}<div class="spacer"></div><small>Enter 发送 · Shift ↵ 换行</small>${s.busy ? btn('stop', '停止') : btn('send', icon('up') + '发送', '', 'primary')}</div></div>`
+      ? `<div class="compose"><input hidden type="file" multiple id="files"><div id="chips">${files.map((f, i) => btn('dropFile', esc(f.name) + ' ×', i, 'flat')).join('')}</div><textarea id="prompt" placeholder="给 D 发消息…"></textarea><div class="row">${btn('attach', '附件', '', 'flat')}${btn('fromPrompt', '＋ 新建待办', '', 'flat')}<div class="spacer"></div><small>Enter 发送 · Shift ↵ 换行</small>${s.busy ? btn('stop', '停止') : btn('send', icon('up') + '发送', '', 'primary')}</div></div>`
       : ''
   if ($('#prompt')) $('#prompt').value = draft
   $('article').scrollTop = scroll ? (page === 'chat' ? $('article').scrollHeight : 0) : old
@@ -427,16 +496,23 @@ function job(j = {}) {
 }
 let sending = false
 async function send() {
-  if (sending || s.busy || !draft.trim()) return
+  if (sending || s.busy || (!draft.trim() && !files.length)) return
   if (!s.active) return model()
   sending = true
-  const text = draft
+  const text = draft.trim() ? draft : '请分析附件'
+  const sent = files,
+    target = thread
+  files = []
+  $('#chips').replaceChildren()
   draft = ''
   $('#prompt').value = ''
   try {
-    await act('chat', { text })
+    await act('chat', { text, files: sent, thread: target })
   } catch (e) {
-    draft = text
+    if (thread === target) {
+      draft = text + draft
+      files = [...sent, ...files]
+    } else drafts.set(target, { draft: text, files: sent })
     render()
     throw e
   } finally {
@@ -449,14 +525,56 @@ async function click(a, k) {
   const ref = item ? { repo, number: item.number, sha: item.sha } : {}
   const issue = item ? repo + ' #' + k + ' ' + item.title : ''
   switch (a) {
+    case 'newThread':
+    case 'renameThread':
+      return modal(
+        a === 'newThread' ? '新会话' : '修改标题',
+        input(
+          '标题',
+          'title',
+          a === 'newThread' ? '' : s.threads.find((t) => t.id === thread).title,
+          'text',
+          'required maxlength=60',
+        ),
+        async (p) => {
+          const result = await act(a, { ...p, id: thread })
+          if (a === 'newThread') switchThread(result.id)
+        },
+      )
+    case 'deleteThread':
+      if (await confirmIt('删除这个会话和全部消息？')) {
+        const id = thread
+        await act(a, { id })
+        drafts.delete(id)
+        switchThread('main')
+      }
+      return
+    case 'search':
+      return search()
+    case 'hit':
+    case 'openThread':
+      dialog.close()
+      switchThread(msg?.thread || k)
+      if (msg) {
+        const node = $('#msg-' + msg.id)
+        node.scrollIntoView({ block: 'center' })
+        node.classList.add('found')
+      }
+      return
+    case 'attach':
+      return $('#files').click()
+    case 'dropFile':
+      files.splice(+k, 1)
+      return render()
     case 'nav':
+      if (k === 'chat') return switchThread('main')
       return nav(k)
     case 'send':
       return send()
     case 'stop':
       return act('stop')
     case 'clear':
-      if (await confirmIt('清空主会话的所有消息？待办和记忆保留。')) return act('clear')
+      if (await confirmIt('清空当前会话的所有消息？待办和记忆保留。')) return act('clear', { thread })
       return
     case 'addModel':
       return model()
@@ -557,6 +675,31 @@ document.addEventListener('click', async (e) => {
 document.onchange = async (e) => {
   const el = e.target
   try {
+    if (el.id === 'files') {
+      const picked = [...el.files],
+        target = thread
+      el.value = ''
+      if (!picked.length) return
+      if (picked.length + files.length > 4 || [...files, ...picked].reduce((n, f) => n + f.size, 0) > 6291456)
+        throw Error('最多 4 个附件，合计 6 MB')
+      const decoded = await Promise.all(
+        picked.map(
+          (f) =>
+            new Promise((resolve, reject) => {
+              const r = new FileReader()
+              r.onload = () => resolve({ name: f.name, size: f.size, data: r.result.split(',')[1] })
+              r.onerror = () => reject(Error('文件读取失败'))
+              r.readAsDataURL(f)
+            }),
+        ),
+      )
+      if (target === thread) {
+        files.push(...decoded)
+        render()
+        $('#prompt')?.focus()
+      }
+      return
+    }
     if (el.id === 'theme') await act('theme', { value: el.value })
     if (el.dataset.policy) await act('policy', { name: el.dataset.policy, mode: el.value })
     if (el.dataset.toggle) await act('toggle', { list: page, id: el.dataset.toggle })

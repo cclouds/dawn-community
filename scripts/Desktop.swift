@@ -53,6 +53,11 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         window.makeKeyAndOrderFront(nil)
         app.activate(ignoringOtherApps:true)
     }
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
+        let panel=NSOpenPanel()
+        panel.allowsMultipleSelection=parameters.allowsMultipleSelection
+        panel.beginSheetModal(for:window){ response in completionHandler(response == .OK ? panel.urls:nil) }
+    }
     func webView(_ webView:WKWebView,decidePolicyFor a:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy)->Void){
         guard let u=a.request.url else {decisionHandler(.cancel);return}
         if u.host=="127.0.0.1" && u.port==port {decisionHandler(.allow);return}
