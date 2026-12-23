@@ -220,6 +220,46 @@ function list() {
     (rows.length ? '' : empty('暂无' + names[page]))
   )
 }
+function changes(j) {
+  if (!j.diff) return j.status === 'review' ? '<small>本轮没有文件变更</small>' : ''
+  const files = j.diff.split(/(?=^diff --git )/m)
+  return (
+    '<details class="changes"><summary>查看变更 · ' +
+    esc(j.summary) +
+    '</summary>' +
+    (j.truncated ? '<p>差异过长，仅显示末尾部分，请到副本查看完整修改。</p>' : '') +
+    files
+      .map((f, i) => {
+        const [file, ...lines] = f.split('\n')
+        return (
+          '<details ' +
+          (i === 0 ? 'open' : '') +
+          '><summary>' +
+          esc(file.replace(/^diff --git /, '')) +
+          '</summary><pre>' +
+          lines
+            .map(
+              (l) =>
+                '<span class="' +
+                (l.startsWith('+')
+                  ? 'added'
+                  : l.startsWith('-')
+                    ? 'removed'
+                    : l.startsWith('@@')
+                      ? 'hunk'
+                      : '') +
+                '">' +
+                esc(l) +
+                '</span>',
+            )
+            .join('\n') +
+          '</pre></details>'
+        )
+      })
+      .join('') +
+    '</details>'
+  )
+}
 function jobs() {
   return (
     `<div class="bar"><div class="row">${Object.entries(s.tools)
@@ -230,10 +270,13 @@ function jobs() {
         (
           j,
         ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ running: '执行中', review: '待验收', done: '已验收', failed: '失败', cancelled: '已取消', interrupted: '中断' }[j.status], j.status === 'failed' ? 'warn' : '')}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>仓库 · ${esc(j.repo)}<br>副本 · ${esc(j.dir)}</p>
+  ${j.rounds?.length ? '<details><summary>历史轮次 · ' + j.rounds.length + '</summary>' + j.rounds.map((r) => '<p>' + when(r.at) + ' · ' + esc(r.status) + ' · ' + esc(r.summary) + '</p><pre>' + esc([r.feedback, r.result].filter(Boolean).join('\n')) + '</pre>').join('') + '</details>' : ''}
+  ${j.feedback ? '<p class="pre">修改意见 · ' + esc(j.feedback) + '</p>' : ''}
+  ${j.base ? tag(j.base.slice(0, 8)) + ' ' + tag('第 ' + (1 + (j.rounds?.length || 0)) + ' 轮') : ''}
   ${j.result ? '<pre>' + esc(j.result) + '</pre>' : ''}
   <details ${j.status === 'running' ? 'open' : ''}><summary>执行日志</summary><pre id="log-${j.id}">${esc(j.log)}</pre></details>
-  ${j.diff ? '<details><summary>查看变更</summary><pre>' + esc(j.diff) + '</pre></details>' : ''}
-  <div class="actions">${j.status === 'running' ? btn('cancel', '取消执行', j.id) : btn('again', '重新派发', j.id)}${j.status === 'review' ? btn('accept', '验收完成', j.id, 'primary') : ''}</div></div>`,
+  ${changes(j)}
+  <div class="actions">${j.status === 'running' ? btn('cancel', '取消执行', j.id) : btn('again', '重新派发', j.id)}${j.base && !['running', 'done'].includes(j.status) ? btn('revise', '继续修改', j.id) : ''}${j.status === 'review' ? btn('accept', '验收完成', j.id, 'primary') : ''}</div></div>`,
       )
       .join('') +
     (s.jobs.length ? '' : empty('选择本地 Git 仓库，交给 Codex、Claude Code 或 Gemini CLI 处理。'))
@@ -654,6 +697,16 @@ async function click(a, k) {
       return
     case 'newJob':
       return job()
+    case 'revise':
+      return modal(
+        '继续修改',
+        area('修改意见') + '<small>沿用原副本，变更相对于最初的提交展示。原仓库不变。</small>',
+        async (p) => {
+          await api({ op: a, id: k, ...p })
+          await refresh(true)
+        },
+        '继续执行',
+      )
     case 'again':
       return job(s.jobs.find((j) => j.id === k))
     case 'goJob':

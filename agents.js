@@ -75,19 +75,27 @@ export async function execute(job, signal, save) {
   const tool = executable(job.agent)
   if (!tool) throw Error('未安装 ' + job.agent)
   const git = (cwd, ...args) => run('git', args, cwd, signal)
-  job.log = '正在复制本地仓库 HEAD…\n'
-  await git(job.repo, 'clone', '--no-hardlinks', '--quiet', '--', job.repo, job.dir)
-  await git(job.dir, 'remote', 'remove', 'origin')
-  const base = await git(job.dir, 'rev-parse', 'HEAD')
+  if (!job.base) {
+    job.log = '正在复制本地仓库 HEAD…\n'
+    await git(job.repo, 'clone', '--no-hardlinks', '--quiet', '--', job.repo, job.dir)
+    await git(job.dir, 'remote', 'remove', 'origin')
+    job.base = await git(job.dir, 'rev-parse', 'HEAD')
+  }
+  const base = job.base
   job.log += job.agent + ' · ' + base.slice(0, 8) + '\n'
   save()
   const prompt =
-    '在当前独立副本内完成任务，不推送、不访问副本外文件。结束时说明结果、修改和测试。\n' + job.text
+    '在当前独立副本内完成任务，不推送、不访问副本外文件。结束时说明结果、修改和测试。\n' +
+    job.text +
+    (job.feedback ? '\n请在现有变更上继续。修改意见：' + job.feedback : '')
   const output = await run(tool, commands[job.agent](prompt), job.dir, signal, (d) => {
     job.log = (job.log + d).slice(-60000)
   })
   if (!output) throw Error('未收到智能体输出，请检查 CLI 和登录状态')
   await git(job.dir, 'add', '-N', '--', '.')
-  job.diff = await git(job.dir, 'diff', '--no-ext-diff', base, '--')
+  job.summary = await git(job.dir, 'diff', '--shortstat', base, '--')
+  const diff = await git(job.dir, 'diff', '--no-ext-diff', '--no-color', base, '--')
+  job.truncated = diff.length >= 119990 || (diff.length > 0 && !diff.startsWith('diff --git'))
+  job.diff = diff
   job.result = output.slice(-16000)
 }

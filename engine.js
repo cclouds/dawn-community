@@ -1,6 +1,6 @@
 import { attachments } from './attachments.js'
 import { randomUUID as id } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
+import { realpathSync, mkdirSync, readFileSync, writeFileSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { commands, executable, repository, execute } from './agents.js'
 import { requestModel } from './services.js'
@@ -156,9 +156,14 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
         status: 'running',
         log: '',
       }
+    s.jobs.unshift(job)
+    return launch(job)
+  }
+  function launch(job) {
+    const { id: key, agent, text: input } = job
+    job.started = now()
     const ctrl = new AbortController()
     running.set(key, ctrl)
-    s.jobs.unshift(job)
     save()
     execute(job, AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)]), save)
       .then(() => {
@@ -173,6 +178,7 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
         message('event', agent + ' · ' + job.status + ' · ' + input.slice(0, 80), { job: key })
       })
       .finally(() => {
+        job.ended = now()
         running.delete(key)
         save()
       })
@@ -321,13 +327,44 @@ export function engine(home, { ghBase, now = Date.now, notify = () => {} } = {})
         status: '待执行',
       })
     } else if (op === 'run') return start(data)
-    else if (op === 'cancel') {
+    else if (op === 'revise') {
+      const job = get(s.jobs, key)
+      check(
+        ['review', 'failed', 'cancelled', 'interrupted'].includes(job.status) &&
+          !running.has(key) &&
+          job.base,
+        '当前副本无法继续，请重新派发',
+      )
+      check(repository(job.dir) === join(realpathSync(join(home, 'jobs')), job.id), '副本已移动')
+      const feedback = text(data.text, 4000)
+      authorize('run', data, '允许 ' + job.agent + ' 在原任务副本上继续修改？\n' + feedback)
+      job.rounds ??= []
+      job.rounds.push({
+        at: job.started,
+        feedback: job.feedback,
+        result: job.result,
+        status: job.status,
+        summary: job.summary,
+      })
+      Object.assign(job, {
+        feedback,
+        status: 'running',
+        log: '',
+        result: '',
+        diff: '',
+        summary: '',
+        ended: null,
+      })
+      return launch(job)
+    } else if (op === 'cancel') {
       check(running.has(key), '任务已结束')
       running.get(key).abort()
     } else if (op === 'accept') {
       const job = get(s.jobs, key)
       check(job.status === 'review')
       job.status = 'done'
+      job.accepted = now()
+      message('event', '已验收 · ' + job.text.slice(0, 80), { job: key })
       const todo = s.todos.find((t) => t.id === job.todo)
       if (todo) todo.done = true
     } else if (op === 'githubToken') s.token = String(data.token || '').trim()

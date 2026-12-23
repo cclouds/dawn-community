@@ -651,3 +651,26 @@ dialog {
   max-height: 90vh;
   overflow: auto;
 }
+.changes details {
+  margin: 8px 0;
+}
+.changes pre {
+  white-space: pre;
+  padding: 8px 0;
+}
+.changes span {
+  display: inline-block;
+  min-width: 100%;
+  padding: 0 10px;
+}
+.added {
+  background: light-dark(#daf5e8, #163d32);
+  color: light-dark(#126442, #9ce6c2);
+}
+.removed {
+  background: light-dark(#ffe6e5, #492934);
+  color: light-dark(#922436, #ffafbb);
+}
+.hunk {
+  color: var(--violet);
+}

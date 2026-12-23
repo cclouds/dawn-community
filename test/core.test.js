@@ -159,6 +159,14 @@ test('CLI dispatch, isolated diff, acceptance, cancellation and policy denial', 
     assert.equal(job.status, 'review', job.log)
     assert.match(job.diff, /\+changed/)
     assert.equal(readFileSync(join(repo, 'example'), 'utf8'), 'original')
+    const copy = job.dir
+    writeFileSync(join(home, agent), '#!/bin/sh\necho again >>example\necho updated\n', { mode: 0o700 })
+    await approved(app, { op: 'revise', id: job.id, text: 'add one' })
+    for (let i = 0; i < 100 && job.status === 'running'; i++) await sleep(40)
+    assert.equal(job.dir, copy)
+    assert.equal(job.rounds[0].result, 'finished')
+    assert.match(job.diff, /\+changed\n\+again/)
+    assert.equal(readFileSync(join(repo, 'example'), 'utf8'), 'original')
     await app.action({ op: 'accept', id: job.id })
     assert.ok(app.state().todos[0].done)
   }
