@@ -1,0 +1,76 @@
+.github/ISSUE_TEMPLATE/feature_request.yml
+  s_1f988ee7ef27fa::t_cf6d3def3ea1be 1-23
+scripts/build.sh
+  s_1f988ee7ef27fa::t_e00717943d0bca 4,21,24-34,41,43-44,48-52
+scripts/release.sh
+  s_1f988ee7ef27fa::t_29bab922832d4a 1-51
+scripts/homebrew-cask.rb.tmpl
+  s_1f988ee7ef27fa::t_d165bdf84174c1 1-21
+server.js
+  s_1f988ee7ef27fa::t_16c961fb19ac5a 17,19,111-118
+package.json
+  s_1f988ee7ef27fa::t_7ef795c8ae1ac6 3,11
+test/bundle.js
+  s_1f988ee7ef27fa::t_b540712d283296 5,9-10,37
+LICENSE
+  s_1f988ee7ef27fa::t_cc1d6577a9c546 1-21
+.github/PULL_REQUEST_TEMPLATE.md
+  s_1f988ee7ef27fa::t_585d825b3fafd5 1-10
+CHANGELOG.md
+  s_1f988ee7ef27fa::t_4ec20685975dc7 1-66
+.github/workflows/ci.yml
+  s_1f988ee7ef27fa::t_540d2fdfa24b6b 1-37
+.github/workflows/release.yml
+  s_1f988ee7ef27fa::t_091ee8c777b09a 1-82
+README.en.md
+  s_1f988ee7ef27fa::t_1224ed0b0576f7 1-79
+SECURITY.md
+  s_1f988ee7ef27fa::t_4e075a2e6f222d 1-22
+CONTRIBUTING.md
+  s_1f988ee7ef27fa::t_09e8fa8bcc8a85 1-48
+README.md
+  s_1f988ee7ef27fa::t_9082318924d050 3,5,7,9-19,21,23,25,27-29,31,33,35-38,40,42,44-46,48,50,57,59,61-64,66,77-80
+docs/features.md
+  s_1f988ee7ef27fa::t_14c93dc5a048e9 72-77
+.github/ISSUE_TEMPLATE/bug_report.yml
+  s_1f988ee7ef27fa::t_284d63ee719919 1-40
+scripts/Desktop.swift
+  s_1f988ee7ef27fa::t_9901c378876465 3,13,58,78-83,137-170,238-315,322,324-338,412-413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "35dec1c50ab49cd7a30e81849b4708ace97a26bb",
+  "prompts": {},
+  "sessions": {
+    "s_1f988ee7ef27fa": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "5971c575-e6de-4741-94aa-211359d4df34",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_091ee8c777b09a": 3,
+    "t_09e8fa8bcc8a85": 3,
+    "t_1224ed0b0576f7": 3,
+    "t_14c93dc5a048e9": 3,
+    "t_16c961fb19ac5a": 3,
+    "t_284d63ee719919": 3,
+    "t_29bab922832d4a": 3,
+    "t_4e075a2e6f222d": 3,
+    "t_4ec20685975dc7": 3,
+    "t_540d2fdfa24b6b": 3,
+    "t_585d825b3fafd5": 3,
+    "t_7ef795c8ae1ac6": 3,
+    "t_9082318924d050": 3,
+    "t_9901c378876465": 3,
+    "t_b540712d283296": 3,
+    "t_cc1d6577a9c546": 3,
+    "t_cf6d3def3ea1be": 3,
+    "t_d165bdf84174c1": 3,
+    "t_e00717943d0bca": 3
+  }
+}
