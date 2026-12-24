@@ -47,6 +47,12 @@ const errors = new Map([
   ['支持 PNG、JPEG、WebP、UTF-8 文本和代码文件', 'Use PNG, JPEG, WebP, UTF-8 text or source files'],
   ['请使用 UTF-8 编码', 'Use UTF-8 encoding'],
   ['文本附件合计最多 6 万字符', 'Limit text attachments to 60,000 characters'],
+  ['分支名称无效', 'Invalid branch name'],
+  ['原仓库中不存在指定分支', 'Branch not found in source repository'],
+  ['副本已清理，请重新派发', 'Working copy was cleaned. Start a new task.'],
+  ['当前副本没有可导出的变更', 'No changes to export in this working copy'],
+  ['当前副本没有可导入的变更', 'No changes to import in this working copy'],
+  ['目标分支已存在，请换一个分支名', 'Target branch already exists. Choose another name.'],
 ])
 export function localError(lang, msg) {
   if (lang !== 'en' || !msg) return msg

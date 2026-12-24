@@ -75,3 +75,9 @@ PR → D 评审 PR → 确认模型 → 编辑草稿 → 发布评论。接口�
 - 运行时 Node 探测：桌面壳按内置 `Resources/node` → `DAWN_NODE` → `Resources/runtime` → 常见本机路径（Homebrew、Volta、mise/asdf、nvm、fnm、PATH）依次查找并校验 `node -v >= 22.19`。缺失或版本不足时弹出中英文提示。
 - 内嵌 Node 发行包：执行 `npm run release`（内部启用 `BUNDLE_NODE=1`）将 Node 22 二进制打入 `Contents/Resources/node`，移除构建机 `runtime` 与 `tool-path` 文件，通过 `codesign --verify --deep --strict` 和 `test/bundle.js` 验证后产出 `.dmg`、`SHA256SUMS-<arch>.txt` 与 Homebrew Cask `dawn-community.rb`。
 - 开机自启与唤醒补偿：菜单栏新增「登录时启动 / Launch at Login」（macOS 13+ `SMAppService.mainApp`），跟随中英文切换；休眠唤醒触发 `NSWorkspace.didWakeNotification`，经标准输入发送 `wake` 信号通知后台立即检查计划。`test/bundle.js` 验证桌面后台接收 `wake` 信号并正常触发定时提醒。
+
+## V0.15 智能体任务闭环与磁盘治理
+
+- 分支选择与并发队列：派发任务可指定原仓库分支，提交前校验分支存在；同时运行的智能体任务默认最多 2 个，超出进入「排队中」按顺序自动启动，排队中任务可直接取消。
+- 变更取回（导出补丁 & 安全导入新分支）：待验收或已验收且未清理的任务可导出完整 `.patch` 并查看 `git apply` 命令（桌面版调用系统保存面板）；「导入新分支」经权限确认后在原仓库创建新本地分支（默认 `dawn/job-<前8位>`），不触碰原仓库当前分支与工作区，目标分支已存在时拒绝覆盖，导入结果写入主会话回执并持久化。
+- 任务副本磁盘治理：设置 → 数据管理统计 `jobs/` 总副本数与磁盘占用，支持一键清理已结束任务副本（仅删除已验收/已取消/失败/中断及孤立副本，保留执行中、排队中与待验收副本，同时保留任务摘要和差异历史）。清理后副本标记为已清理，禁止继续修改或导出。

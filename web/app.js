@@ -327,10 +327,10 @@ function jobs() {
       .map(
         (
           j,
-        ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ running: L('执行中', 'Running'), review: L('待验收', 'Awaiting review'), done: L('已验收', 'Accepted'), failed: L('失败', 'Failed'), cancelled: L('已取消', 'Cancelled'), interrupted: L('中断', 'Interrupted') }[j.status], j.status === 'failed' ? 'warn' : '')}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>${L('仓库', 'Repository')} · ${esc(j.repo)}<br>${L('副本', 'Working copy')} · ${esc(j.dir)}</p>
+        ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ queued: L('排队中', 'Queued'), running: L('执行中', 'Running'), review: L('待验收', 'Awaiting review'), done: L('已验收', 'Accepted'), failed: L('失败', 'Failed'), cancelled: L('已取消', 'Cancelled'), interrupted: L('中断', 'Interrupted') }[j.status], j.status === 'failed' ? 'warn' : '')}${j.branch ? tag(j.branch) : ''}${j.importedBranch ? tag(L('已导入 · ', 'Imported · ') + j.importedBranch, 'green') : ''}${j.cleaned ? tag(L('副本已清理', 'Copy cleaned')) : ''}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>${L('仓库', 'Repository')} · ${esc(j.repo)}<br>${L('副本', 'Working copy')} · ${esc(j.dir)}</p>
   ${btn('jobDetail', L('执行日志与变更', 'Run log and changes'), j.id)}
   <div id="detail-${j.id}">${openedJob?.id === j.id ? jobDetail(openedJob) : ''}</div>
-  <div class="actions">${j.status === 'running' ? btn('cancel', L('取消执行', 'Cancel run'), j.id) : btn('again', L('重新派发', 'Start over'), j.id)}${j.base && !['running', 'done'].includes(j.status) ? btn('revise', L('继续修改', 'Request changes'), j.id) : ''}${j.status === 'review' ? btn('accept', L('验收完成', 'Accept'), j.id, 'primary') : ''}</div></div>`,
+  <div class="actions">${['running', 'queued'].includes(j.status) ? btn('cancel', L('取消执行', 'Cancel run'), j.id) : btn('again', L('重新派发', 'Start over'), j.id)}${j.base && !j.cleaned && !['running', 'queued', 'done'].includes(j.status) ? btn('revise', L('继续修改', 'Request changes'), j.id) : ''}${j.base && !j.cleaned && ['review', 'done'].includes(j.status) ? btn('exportPatch', L('导出补丁', 'Export patch'), j.id) + btn('importBranch', L('导入新分支', 'Import to branch'), j.id) : ''}${j.status === 'review' ? btn('accept', L('验收完成', 'Accept'), j.id, 'primary') : ''}</div></div>`,
       )
       .join('') +
     (s.jobs.length
@@ -445,8 +445,9 @@ async function storagePanel() {
     L('数据管理', 'Data management'),
     `
  <p>${info.messages} ${L('条消息', 'messages')} · SQLite ${size(info.dbBytes)} · ${L('备份', 'Backups')} ${size(info.backups)} · ${L('迁移源文件', 'Legacy file')} ${size(info.legacyBytes)}</p>
- <small>${L('统计不含代码副本。备份以明文保存在本机，运行期间每天备份一次，保留最近 7 份每日备份。手动备份只保留最新一份。', 'Excludes working copies. Plaintext backups are stored locally. Keep seven daily copies while running and one manual copy.')}</small>
- <div class="actions">${btn('autoBackup', s.autoBackup ? L('关闭每日备份', 'Disable daily backup') : L('开启每日备份', 'Enable daily backup'))}${btn('localBackup', L('立即备份', 'Back up now'))}</div>
+ <p>${L('任务副本', 'Job copies')} ${info.jobsTotal || 0} ${L('份', '')} · ${size(info.jobsBytes || 0)}${info.jobsCleanableCount ? ' · ' + L('可清理 ', 'Cleanable ') + info.jobsCleanableCount + L(' 份（', ' (') + size(info.jobsCleanableBytes || 0) + L('）', ')') : ''}</p>
+ <small>${L('备份以明文保存在本机，运行期间每天备份一次，保留最近 7 份每日备份。手动备份只保留最新一份。清理副本仅删除已结束任务的工作目录，保留日志摘要和差异记录。', 'Plaintext backups are stored locally. Keep seven daily copies while running and one manual copy. Cleaning job copies only removes finished working directories while keeping summaries and diffs.')}</small>
+ <div class="actions">${btn('autoBackup', s.autoBackup ? L('关闭每日备份', 'Disable daily backup') : L('开启每日备份', 'Enable daily backup'))}${btn('localBackup', L('立即备份', 'Back up now'))}${info.jobsCleanableCount ? btn('cleanJobs', L('清理已结束副本', 'Clean finished copies'), '', 'danger') : ''}</div>
  ${s.backupFailed ? L('上次自动备份失败', 'Last automatic backup failed') : ''}
  ${info.copies.map((c) => `<div class="row"><strong>${copyName(c.name)}</strong><small>${when(c.at)} · ${size(c.bytes)}</small><div class="spacer"></div>${btn('restoreCopy', L('恢复', 'Restore'), c.name)}${btn('removeBackup', L('删除', 'Delete'), c.name, 'danger')}</div>`).join('')}
  <hr><small>${L('清理所有会话的历史消息，执行前自动备份。', 'Clean older messages across all chats. A backup is created first.')}</small>
@@ -824,6 +825,13 @@ function job(j = {}) {
         'text',
         L('required placeholder="/绝对路径/仓库"', 'required placeholder="/absolute-path/Repository"'),
       ) +
+      input(
+        L('源分支（可选，默认当前 HEAD）', 'Source branch (optional, defaults to HEAD)'),
+        'branch',
+        j.branch,
+        'text',
+        L('placeholder="例如 main 或 feature/demo"', 'placeholder="e.g. main or feature/demo"'),
+      ) +
       area(L('任务要求', 'Requirements'), j.text) +
       select(
         L('关联待办', 'Linked to-do'),
@@ -898,6 +906,25 @@ async function click(a, k) {
       return storagePanel()
     case 'restoreCopy':
       return previewBackup({ name: k })
+    case 'cleanJobs': {
+      const info = await api({ op: 'storage' })
+      if (!info.jobsCleanableCount) return toast(L('没有可清理的任务副本', 'No finished job copies to clean'))
+      const size = (n) =>
+        n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB'
+      if (
+        await confirmIt(
+          L('清理 ', 'Clean ') +
+            info.jobsCleanableCount +
+            L(' 份已结束的任务副本，释放约 ', ' finished job copies and free about ') +
+            size(info.jobsCleanableBytes) +
+            L('？任务记录、摘要和差异会保留，执行中与待验收副本不受影响。', '? Task records, summaries, and diffs are kept. Running, queued, and awaiting-review copies are untouched.'),
+        )
+      ) {
+        await act('cleanJobs')
+        toast(L('已清理任务副本', 'Cleaned finished job copies'))
+      }
+      return storagePanel()
+    }
     case 'cleanup': {
       const days = Number(k)
       const version = s.version
@@ -1077,6 +1104,47 @@ async function click(a, k) {
         },
         L('继续执行', 'Continue'),
       )
+    case 'exportPatch': {
+      const res = await api({ op: 'exportPatch', id: k })
+      return modal(
+        L('导出补丁', 'Export patch'),
+        `<p>${esc(res.summary || res.file)}</p>` +
+          `<small>${L('可在原仓库运行以下命令应用补丁：', 'Apply this patch in the source repository with:')}</small>` +
+          `<pre>${esc(res.command)}</pre>` +
+          `<details><summary>${L('补丁预览', 'Patch preview')}</summary><pre>${esc(res.patch.slice(0, 20000))}${res.patch.length > 20000 ? '\n…' : ''}</pre></details>`,
+        () => {
+          const native = window.webkit?.messageHandlers?.backup
+          if (native) return native.postMessage({ name: res.file, content: res.patch })
+          const link = document.createElement('a')
+          link.download = res.file
+          link.href = URL.createObjectURL(new Blob([res.patch], { type: 'text/plain;charset=utf-8' }))
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+        },
+        L('保存 .patch', 'Save .patch'),
+      )
+    }
+    case 'importBranch': {
+      return modal(
+        L('导入为原仓库新分支', 'Import into new branch'),
+        input(
+          L('目标分支名', 'Target branch name'),
+          'branch',
+          'dawn/job-' + k.slice(0, 8),
+          'text',
+          'required maxlength=120',
+        ) +
+          L(
+            '<small>将副本变更提交并拉取为原仓库的新本地分支，不修改原仓库当前分支和工作区。</small>',
+            '<small>Commits the copy changes and fetches them as a new local branch in the source repository without touching your current branch or working tree.</small>',
+          ),
+        async (p) => {
+          const imported = await act('importBranch', { id: k, branch: p.branch })
+          toast(L('已导入分支 · ', 'Imported branch · ') + imported.branch)
+        },
+        L('确认导入', 'Import branch'),
+      )
+    }
     case 'again':
       return job(s.jobs.find((j) => j.id === k))
     case 'goJob':
@@ -1301,6 +1369,6 @@ async function poll() {
   } catch (e) {
     toast(e.message)
   }
-  setTimeout(poll, s?.busy ? 180 : s?.jobs.some((j) => j.status === 'running') ? 650 : 2000)
+  setTimeout(poll, s?.busy ? 180 : s?.jobs.some((j) => j.status === 'running' || j.status === 'queued') ? 650 : 2000)
 }
 poll()

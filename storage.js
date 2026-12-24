@@ -44,9 +44,11 @@ export function openStorage(home, defaults, vault) {
     const task = db.prepare(
       'INSERT INTO jobs VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,position=excluded.position',
     )
+    const jobSig = (j) => j.status + '|' + (j.importedBranch || '') + '|' + (j.cleaned || '')
     jobs.forEach((j, index) => {
       const pos = jobs.length - index
-      if (j.status === 'running' || logs.get(j.id) !== j.status) task.run(j.id, pos, JSON.stringify(j))
+      if (j.status === 'running' || j.status === 'queued' || logs.get(j.id) !== jobSig(j))
+        task.run(j.id, pos, JSON.stringify(j))
     })
     const add = db.prepare('INSERT INTO messages(id,thread,role,at,body,data) VALUES(?,?,?,?,?,?)')
     for (const op of pending) {
@@ -60,7 +62,8 @@ export function openStorage(home, defaults, vault) {
   }
   function committed() {
     pending.length = 0
-    for (const j of state.jobs) logs.set(j.id, j.status)
+    for (const j of state.jobs)
+      logs.set(j.id, j.status + '|' + (j.importedBranch || '') + '|' + (j.cleaned || ''))
   }
   try {
     if (version > 3) throw Error('请使用新版 Dawn Community')

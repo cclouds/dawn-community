@@ -6,9 +6,18 @@ import { backup, restore } from './backup.js'
 import { canonical, recall, priority } from './web/planner.js'
 import { attachments } from './attachments.js'
 import { randomUUID as id } from 'node:crypto'
-import { realpathSync, mkdirSync } from 'node:fs'
+import { existsSync, realpathSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { commands, executable, repository, execute } from './agents.js'
+import {
+  commands,
+  executable,
+  repository,
+  branchName,
+  verifySourceBranch,
+  execute,
+  exportPatch,
+  importBranch,
+} from './agents.js'
 import { requestModel } from './services.js'
 import { endpoint, proxy, github } from './network.js'
 
@@ -31,7 +40,7 @@ function get(rows, key) {
   return item
 }
 const permissions = { run: 'ask', review: 'ask', comment: 'ask', timer: 'ask' }
-export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} } = {}) {
+export function engine(home, { vault, ghBase, now = Date.now, notify = () => {}, maxJobs = 2 } = {}) {
   mkdirSync(join(home, 'jobs'), { recursive: true, mode: 0o700 })
   const store = openStorage(
     home,
@@ -70,7 +79,7 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
     store.add({ id: id(), at: now(), thread: 'main', role, content, ...extra })
   }
   for (const job of s.jobs)
-    if (job.status === 'running') {
+    if (job.status === 'running' || job.status === 'queued') {
       job.status = 'interrupted'
       job.log += '\n上次运行中断，副本保留。'
       save()
@@ -173,6 +182,7 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
   function start(data) {
     const { agent } = data,
       repo = repository(data.repo),
+      branch = verifySourceBranch(repo, data.branch),
       input = text(data.text)
     check(Object.hasOwn(commands, agent) && executable(agent), '请安装智能体 CLI 并登录')
     if (data.todo) get(s.todos, data.todo)
@@ -180,27 +190,53 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
       'run',
       data,
       language() === 'en'
-        ? 'Run ' + agent + ' on a HEAD copy of ' + repo + '? The CLI can access code and incur model fees.'
+        ? 'Run ' +
+            agent +
+            ' on a ' +
+            (branch ? 'branch "' + branch + '"' : 'HEAD') +
+            ' copy of ' +
+            repo +
+            '? The CLI can access code and incur model fees.'
         : '使用 ' +
             agent +
             ' 处理 ' +
             repo +
-            ' 的 HEAD 副本？CLI 会按其账号和权限访问代码、调用模型并可能产生费用。',
+            ' 的 ' +
+            (branch ? '分支 ' + branch : 'HEAD') +
+            ' 副本？CLI 会按其账号和权限访问代码、调用模型并可能产生费用。',
     )
     const key = id(),
       job = {
         id: key,
         agent,
         repo,
+        ...(branch ? { branch } : {}),
         text: input,
         dir: join(home, 'jobs', key),
         at: now(),
         todo: data.todo,
-        status: 'running',
+        status: 'queued',
         log: '',
       }
     s.jobs.unshift(job)
+    return enqueueOrLaunch(job)
+  }
+  function enqueueOrLaunch(job) {
+    if (running.size >= maxJobs) {
+      job.status = 'queued'
+      save()
+      return { id: job.id, queued: true }
+    }
+    job.status = 'running'
     return launch(job)
+  }
+  function drainQueue() {
+    while (running.size < maxJobs) {
+      const next = [...s.jobs].reverse().find((j) => j.status === 'queued')
+      if (!next) break
+      next.status = 'running'
+      launch(next)
+    }
   }
   function launch(job) {
     const { id: key, agent, text: input } = job
@@ -225,6 +261,7 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
         job.ended = now()
         running.delete(key)
         save()
+        drainQueue()
       })
     return { id: key }
   }
@@ -240,6 +277,11 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
     if (op === 'history') return store.page(get(s.threads, data.thread).id, data.before, data.anchor)
     if (op === 'jobDetail') return get(s.jobs, key)
     if (op === 'storage') return center.info()
+    if (op === 'cleanJobs') {
+      const res = center.cleanJobs()
+      save()
+      return res
+    }
     if (op === 'localBackup') {
       center.write('manual.json')
       return
@@ -514,6 +556,7 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
           job.base,
         '当前副本无法继续，请重新派发',
       )
+      check(!job.cleaned && existsSync(job.dir), '副本已清理，请重新派发')
       check(repository(job.dir) === join(realpathSync(join(home, 'jobs')), job.id), '副本已移动')
       const feedback = text(data.text, 4000)
       authorize(
@@ -533,17 +576,63 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {} 
       })
       Object.assign(job, {
         feedback,
-        status: 'running',
+        status: 'queued',
         log: '',
         result: '',
         diff: '',
         summary: '',
         ended: null,
       })
-      return launch(job)
+      return enqueueOrLaunch(job)
+    } else if (op === 'exportPatch') {
+      const job = get(s.jobs, key)
+      check(['review', 'done'].includes(job.status) && !running.has(key) && job.base, '当前副本无法继续，请重新派发')
+      check(!job.cleaned && existsSync(job.dir), '副本已清理，请重新派发')
+      check(repository(job.dir) === join(realpathSync(join(home, 'jobs')), job.id), '副本已移动')
+      const res = exportPatch(job)
+      return {
+        ...res,
+        command: 'git -C ' + JSON.stringify(job.repo) + ' apply ' + JSON.stringify(res.file),
+      }
+    } else if (op === 'importBranch') {
+      const job = get(s.jobs, key)
+      check(['review', 'done'].includes(job.status) && !running.has(key) && job.base, '当前副本无法继续，请重新派发')
+      check(!job.cleaned && existsSync(job.dir), '副本已清理，请重新派发')
+      check(repository(job.dir) === join(realpathSync(join(home, 'jobs')), job.id), '副本已移动')
+      const target = branchName(data.branch || 'dawn/job-' + job.id.slice(0, 8), { required: true })
+      authorize(
+        'run',
+        { ...data, branch: target },
+        language() === 'en'
+          ? 'Import changes from this copy into a new branch "' +
+              target +
+              '" in ' +
+              job.repo +
+              '? Your current branch and working tree stay untouched.'
+          : '将副本变更安全导入为 ' +
+              job.repo +
+              ' 的新分支「' +
+              target +
+              '」？原仓库当前分支和工作区保持不变。',
+      )
+      const imported = importBranch(job, target)
+      job.importedBranch = imported.branch
+      job.importedCommit = imported.commit
+      message(
+        'event',
+        L('已导入新分支 · ', 'Imported branch · ') + imported.branch + ' (' + imported.commit.slice(0, 8) + ')',
+        { job: key },
+      )
+      save()
+      return imported
     } else if (op === 'cancel') {
-      check(running.has(key), '任务已结束')
-      running.get(key).abort()
+      if (running.has(key)) running.get(key).abort()
+      else {
+        const job = get(s.jobs, key)
+        check(job.status === 'queued', '任务已结束')
+        job.status = 'cancelled'
+        job.ended = now()
+      }
     } else if (op === 'accept') {
       const job = get(s.jobs, key)
       check(job.status === 'review')

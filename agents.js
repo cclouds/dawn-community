@@ -1,6 +1,8 @@
-import { spawn } from 'node:child_process'
-import { accessSync, constants, realpathSync, statSync } from 'node:fs'
+import { spawn, execFileSync } from 'node:child_process'
+import { accessSync, constants, copyFileSync, existsSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { join, delimiter, isAbsolute } from 'node:path'
+import { tmpdir } from 'node:os'
+import { randomUUID } from 'node:crypto'
 
 export const commands = {
   codex: (input) => ['exec', '--sandbox', 'workspace-write', '--skip-git-repo-check', input],
@@ -30,6 +32,45 @@ export function repository(value) {
   const path = realpathSync(value)
   statSync(join(path, '.git'))
   return path
+}
+export function branchName(value, { required = false } = {}) {
+  const raw = String(value || '').trim()
+  if (!raw) {
+    if (required) throw Error('分支名称无效')
+    return ''
+  }
+  if (
+    raw.length > 120 ||
+    raw.startsWith('-') ||
+    raw.startsWith('/') ||
+    raw.endsWith('/') ||
+    raw.endsWith('.') ||
+    raw.endsWith('.lock') ||
+    raw.includes('..') ||
+    raw.includes('@{') ||
+    raw.includes('//') ||
+    /[\x00-\x20\x7f~^:?*[\]\\]/.test(raw)
+  )
+    throw Error('分支名称无效')
+  return raw
+}
+function gitSync(cwd, args, extraEnv = {}) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 24 * 1024 * 1024,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extraEnv },
+  })
+}
+export function verifySourceBranch(repo, branch) {
+  const clean = branchName(branch)
+  if (!clean) return ''
+  try {
+    gitSync(repo, ['rev-parse', '--verify', '--quiet', clean + '^{commit}'])
+  } catch {
+    throw Error('原仓库中不存在指定分支')
+  }
+  return clean
 }
 function run(program, args, cwd, signal, output) {
   return new Promise((resolve, reject) => {
@@ -76,13 +117,36 @@ export async function execute(job, signal, save, mask) {
   if (!tool) throw Error('未安装 ' + job.agent)
   const git = (cwd, ...args) => run('git', args, cwd, signal)
   if (!job.base) {
-    job.log = '正在复制本地仓库 HEAD…\n'
-    await git(job.repo, 'clone', '--no-hardlinks', '--quiet', '--', job.repo, job.dir)
+    job.log = job.branch
+      ? '正在复制本地仓库分支 ' + job.branch + '…\n'
+      : '正在复制本地仓库 HEAD…\n'
+    let clonedBranch = false
+    if (job.branch) {
+      try {
+        gitSync(job.repo, ['show-ref', '--verify', '--quiet', 'refs/heads/' + job.branch])
+        await git(
+          job.repo,
+          'clone',
+          '--no-hardlinks',
+          '--quiet',
+          '--branch',
+          job.branch,
+          '--',
+          job.repo,
+          job.dir,
+        )
+        clonedBranch = true
+      } catch {}
+    }
+    if (!clonedBranch) {
+      await git(job.repo, 'clone', '--no-hardlinks', '--quiet', '--', job.repo, job.dir)
+      if (job.branch) await git(job.dir, 'checkout', '--quiet', '--detach', job.branch)
+    }
     await git(job.dir, 'remote', 'remove', 'origin')
     job.base = await git(job.dir, 'rev-parse', 'HEAD')
   }
   const base = job.base
-  job.log += job.agent + ' · ' + base.slice(0, 8) + '\n'
+  job.log += job.agent + (job.branch ? ' · ' + job.branch : '') + ' · ' + base.slice(0, 8) + '\n'
   save()
   const prompt =
     '在当前独立副本内完成任务，不推送、不访问副本外文件。结束时说明结果、修改和测试。\n' +
@@ -100,4 +164,47 @@ export async function execute(job, signal, save, mask) {
   job.truncated = diff.length >= 119990 || (diff.length > 0 && !diff.startsWith('diff --git'))
   job.diff = diff
   job.result = mask(output).slice(-16000)
+}
+export function exportPatch(job) {
+  if (!job.base || !existsSync(job.dir)) throw Error('副本已清理，请重新派发')
+  repository(job.dir)
+  gitSync(job.dir, ['add', '-N', '--', '.'])
+  const summary = gitSync(job.dir, ['diff', '--shortstat', job.base, '--']).trim()
+  const patch = gitSync(job.dir, ['diff', '--no-ext-diff', '--no-color', '--binary', job.base, '--'])
+  if (!patch.trim()) throw Error('当前副本没有可导出的变更')
+  const file = 'dawn-job-' + job.id.slice(0, 8) + '.patch'
+  return { file, summary, patch }
+}
+export function importBranch(job, requestedBranch) {
+  if (!job.base || !existsSync(job.dir)) throw Error('副本已清理，请重新派发')
+  const copy = repository(job.dir)
+  const source = repository(job.repo)
+  const target = branchName(requestedBranch || 'dawn/job-' + job.id.slice(0, 8), { required: true })
+  try {
+    gitSync(source, ['show-ref', '--verify', '--quiet', 'refs/heads/' + target])
+    throw Error('目标分支已存在，请换一个分支名')
+  } catch (e) {
+    if (e.message === '目标分支已存在，请换一个分支名') throw e
+  }
+  const tmpIndex = join(tmpdir(), 'dawn-index-' + randomUUID())
+  try {
+    const origIndex = join(copy, '.git', 'index')
+    if (existsSync(origIndex)) copyFileSync(origIndex, tmpIndex)
+    const indexEnv = { GIT_INDEX_FILE: tmpIndex }
+    gitSync(copy, ['add', '-A'], indexEnv)
+    const tree = gitSync(copy, ['write-tree'], indexEnv).trim()
+    const baseTree = gitSync(copy, ['rev-parse', job.base + '^{tree}']).trim()
+    if (tree === baseTree) throw Error('当前副本没有可导入的变更')
+    const subject = 'Dawn Community: ' + job.text.replace(/\s+/g, ' ').slice(0, 72)
+    const commit = gitSync(copy, ['commit-tree', tree, '-p', job.base, '-m', subject], {
+      GIT_AUTHOR_NAME: 'Dawn Community',
+      GIT_AUTHOR_EMAIL: 'dawn@local',
+      GIT_COMMITTER_NAME: 'Dawn Community',
+      GIT_COMMITTER_EMAIL: 'dawn@local',
+    }).trim()
+    gitSync(source, ['fetch', '--no-tags', copy, commit + ':refs/heads/' + target])
+    return { branch: target, commit }
+  } finally {
+    rmSync(tmpIndex, { force: true })
+  }
 }

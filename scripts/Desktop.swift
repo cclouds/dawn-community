@@ -18,10 +18,10 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
     _ controller: WKUserContentController, didReceive message: WKScriptMessage
   ) {
     let origin = message.frameInfo.securityOrigin
-    guard message.frameInfo.isMainFrame, origin.host == "127.0.0.1", origin.port == port,
-      let value = message.body as? String
-    else { return }
-    if message.name == "language" {
+    guard message.frameInfo.isMainFrame, origin.host == "127.0.0.1", origin.port == port else {
+      return
+    }
+    if message.name == "language", let value = message.body as? String {
       english = value == "en"
       func update(_ menu: NSMenu?) {
         guard let menu else { return }
@@ -41,12 +41,25 @@ final class Shell: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
       update(NSApp.mainMenu)
       return
     }
+    let fileName: String
+    let content: String
+    if let dict = message.body as? [String: String], let name = dict["name"],
+      let body = dict["content"]
+    {
+      fileName = name
+      content = body
+    } else if let value = message.body as? String {
+      fileName = "Dawn-Community.json"
+      content = value
+    } else {
+      return
+    }
     let panel = NSSavePanel()
-    panel.nameFieldStringValue = "Dawn-Community.json"
+    panel.nameFieldStringValue = fileName
     panel.beginSheetModal(for: window) { result in
       guard result == .OK, let url = panel.url else { return }
       do {
-        try Data(value.utf8).write(to: url, options: .atomic)
+        try Data(content.utf8).write(to: url, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
       } catch { NSAlert(error: error).runModal() }
     }

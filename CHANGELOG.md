@@ -2,6 +2,12 @@
 
 All notable changes to Dawn Community are documented in this file.
 
+## V0.15.0 (2026-12-24)
+
+- **Agent Job Handoff**: Added **Export patch** (full binary-safe `.patch` download + ready-to-run `git apply` command) and **Import to branch** (policy-approved safe import into a new local branch such as `dawn/job-xxxx` via Git plumbing without modifying the source repo's current branch or working tree).
+- **Source Branch Selection & Concurrency Queue**: Dispatching a job now supports choosing an optional source branch (instead of always cloning `HEAD`), and concurrent CLI runs are capped (default 2) with FIFO queueing and cancel support for queued tasks.
+- **Jobs Disk Governance**: Settings → Data Management now displays `jobs/` directory count and disk usage, and supports one-click cleanup of finished (`done`/`cancelled`/`failed`/`interrupted`) working copies while preserving task summaries, diffs, and active/review copies.
+
 ## V0.14.0 (2026-12-23)
 
 - **Portable macOS Distribution**: Support bundling Node.js 22 directly inside `Dawn Community.app` (`BUNDLE_NODE=1` / `npm run release`), producing a drag-to-Applications `.dmg`, `SHA256SUMS`, and a rendered Homebrew Cask (`dawn-community.rb`).

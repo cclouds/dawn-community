@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createServer } from 'node:http'
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
@@ -373,4 +373,90 @@ test('timer retries transient failures once after a minute across restart', asyn
     ['done', 'failed'],
   )
   assert.equal(other.state().messages.length, 1)
+})
+test('job branch selection, queue limit, patch export, safe branch import and disk cleanup', async (t) => {
+  const home = temp(t),
+    repo = join(home, 'repo')
+  mkdirSync(repo)
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@local', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@local' },
+    })
+  git('init', '-q')
+  writeFileSync(join(repo, 'a.txt'), 'main-v1\n')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  const mainBranch = git('rev-parse', '--abbrev-ref', 'HEAD').trim()
+  git('checkout', '-qb', 'feat-demo')
+  writeFileSync(join(repo, 'a.txt'), 'feat-v1\n')
+  git('add', '.')
+  git('commit', '-qm', 'feat')
+  git('checkout', '-q', mainBranch)
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  writeFileSync(
+    join(bin, 'codex'),
+    '#!/bin/sh\nsleep 0.3\necho patched >> a.txt\necho new-file > extra.txt\necho ok\n',
+    { mode: 0o700 },
+  )
+  const oldPath = process.env.PATH
+  process.env.PATH = bin + ':' + oldPath
+  t.after(() => {
+    process.env.PATH = oldPath
+  })
+  const app = engine(home, { maxJobs: 1 })
+  await assert.rejects(
+    approved(app, { op: 'run', agent: 'codex', repo, branch: 'missing-branch', text: 'check' }),
+    /原仓库中不存在指定分支/,
+  )
+  const first = await approved(app, { op: 'run', agent: 'codex', repo, branch: 'feat-demo', text: 'update feat' })
+  const second = await approved(app, { op: 'run', agent: 'codex', repo, text: 'queued job' })
+  assert.equal(second.queued, true)
+  const third = await approved(app, { op: 'run', agent: 'codex', repo, text: 'cancel queued' })
+  assert.equal(third.queued, true)
+  await app.action({ op: 'cancel', id: third.id })
+  assert.equal(app.state().jobs.find((j) => j.id === third.id).status, 'cancelled')
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline) {
+    const j1 = app.state().jobs.find((j) => j.id === first.id)
+    const j2 = app.state().jobs.find((j) => j.id === second.id)
+    if (j1.status === 'review' && j2.status === 'review') break
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  const j1 = app.state().jobs.find((j) => j.id === first.id)
+  assert.equal(j1.status, 'review')
+  assert.equal(j1.branch, 'feat-demo')
+  const patch = await app.action({ op: 'exportPatch', id: first.id })
+  assert.match(patch.patch, /feat-v1/)
+  assert.match(patch.patch, /extra\.txt/)
+  assert.match(patch.command, /git -C .* apply/)
+  await assert.rejects(app.action({ op: 'importBranch', id: first.id, branch: 'dawn/demo' }), (e) => !!e.ticket)
+  const imported = await approved(app, { op: 'importBranch', id: first.id, branch: 'dawn/demo' })
+  assert.equal(imported.branch, 'dawn/demo')
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD').trim(), mainBranch)
+  assert.equal(readFileSync(join(repo, 'a.txt'), 'utf8'), 'main-v1\n')
+  assert.match(git('show', 'dawn/demo:a.txt'), /feat-v1\npatched/)
+  assert.equal(git('show', 'dawn/demo:extra.txt').trim(), 'new-file')
+  await assert.rejects(
+    approved(app, { op: 'importBranch', id: first.id, branch: 'dawn/demo' }),
+    /目标分支已存在/,
+  )
+  await app.action({ op: 'accept', id: first.id })
+  const beforeClean = await app.action({ op: 'storage' })
+  assert.equal(beforeClean.jobsTotal, 2)
+  assert.equal(beforeClean.jobsCleanableCount, 1)
+  assert.ok(beforeClean.jobsCleanableBytes > 0)
+  const cleaned = await app.action({ op: 'cleanJobs' })
+  assert.equal(cleaned.count, 1)
+  const afterClean = await app.action({ op: 'storage' })
+  assert.equal(afterClean.jobsTotal, 1)
+  assert.equal(afterClean.jobsCleanableCount, 0)
+  const reopened = engine(home)
+  const savedJ1 = reopened.state().jobs.find((j) => j.id === first.id)
+  assert.equal(savedJ1.importedBranch, 'dawn/demo')
+  assert.ok(savedJ1.cleaned)
+  assert.ok(savedJ1.diff)
+  await assert.rejects(reopened.action({ op: 'exportPatch', id: first.id }), /副本已清理/)
 })
