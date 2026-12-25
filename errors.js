@@ -53,6 +53,8 @@ const errors = new Map([
   ['当前副本没有可导出的变更', 'No changes to export in this working copy'],
   ['当前副本没有可导入的变更', 'No changes to import in this working copy'],
   ['目标分支已存在，请换一个分支名', 'Target branch already exists. Choose another name.'],
+  ['没有可重新生成的提问', 'No previous user message found to regenerate'],
+  ['当前会话暂无消息', 'This chat has no messages to export'],
 ])
 export function localError(lang, msg) {
   if (lang !== 'en' || !msg) return msg

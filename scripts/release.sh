@@ -26,12 +26,22 @@ dmg_name="Dawn-Community-${version}-macos-${arch}.dmg"
 dmg_path="${out_dir}/${dmg_name}"
 rm -f "$dmg_path"
 
-hdiutil create \
-  -volname "Dawn Community" \
-  -srcfolder "$stage" \
-  -ov \
-  -format UDZO \
-  "$dmg_path" >/dev/null
+for attempt in 1 2 3; do
+  if hdiutil create \
+    -volname "Dawn Community" \
+    -srcfolder "$stage" \
+    -ov \
+    -format UDZO \
+    "$dmg_path" >/dev/null; then
+    break
+  fi
+  if [ "$attempt" -eq 3 ]; then
+    echo "hdiutil create failed after 3 attempts" >&2
+    exit 1
+  fi
+  rm -f "$dmg_path"
+  sleep 3
+done
 
 sha="$(shasum -a 256 "$dmg_path" | awk '{print $1}')"
 printf '%s  %s\n' "$sha" "$dmg_name" > "${out_dir}/SHA256SUMS-${arch}.txt"

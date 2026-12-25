@@ -2,6 +2,14 @@
 
 All notable changes to Dawn Community are documented in this file.
 
+## V0.16.0 (2026-12-24)
+
+- **System Prompts & Per-Thread Model Memory**: Added global default system prompt in Settings plus per-chat system prompt overrides and per-chat model selection (with backup/restore support).
+- **Regenerate & Markdown Export**: Added one-click **Regenerate** on the latest assistant reply and **Export** to save any chat as Markdown (`.md`).
+- **Weekday & Monthly Schedules**: Extended schedule recurrence and natural-language parsing to support **Weekdays (Mon–Fri)** (`工作日 09:00 站会` / `weekdays 09:00 standup`) and **Monthly** (`每月15日 10:00 报销` / `monthly 15 10:00 report`) without month-end date drift.
+- **GitHub Background Auto-Sync**: Added configurable background sync interval (Off / 15 / 30 / 60 min) in Settings; watched Issue updates are pushed to Main chat with desktop notifications.
+- **Release Hardening**: Added retry logic around `hdiutil create` in `scripts/release.sh` to guard against transient macOS CI `Resource busy` errors.
+
 ## V0.15.0 (2026-12-24)
 
 - **Agent Job Handoff**: Added **Export patch** (full binary-safe `.patch` download + ready-to-run `git apply` command) and **Import to branch** (policy-approved safe import into a new local branch such as `dawn/job-xxxx` via Git plumbing without modifying the source repo's current branch or working tree).

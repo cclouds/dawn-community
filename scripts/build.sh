@@ -38,7 +38,7 @@ cat >"$dest/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>DawnCommunity</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleName</key><string>Dawn Community</string>
-<key>CFBundleVersion</key><string>19</string>
+<key>CFBundleVersion</key><string>20</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>

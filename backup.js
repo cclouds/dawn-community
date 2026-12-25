@@ -26,14 +26,44 @@ function rows(list, convert) {
   })
 }
 export function backup(s) {
-  const { threads, messages, todos, memory, timers, language = 'zh', theme = 'system' } = s
-  return { format, threads, messages, todos, memory, timers, language, theme }
+  const {
+    threads,
+    messages,
+    todos,
+    memory,
+    timers,
+    language = 'zh',
+    theme = 'system',
+    systemPrompt = '',
+  } = s
+  return {
+    format,
+    threads: threads.map(({ id, title, systemPrompt: sp }) => ({
+      id,
+      title,
+      ...(sp ? { systemPrompt: sp } : {}),
+    })),
+    messages,
+    todos,
+    memory,
+    timers,
+    language,
+    theme,
+    ...(systemPrompt ? { systemPrompt } : {}),
+  }
 }
 export function restore(b, s) {
   valid(b?.format === format && Array.isArray(b.threads) && b.threads[0]?.id === 'main')
   const threads = [
-    { id: 'main', title: '主会话' },
-    ...rows(b.threads.slice(1), (r) => ({ title: str(r.title, 60) })),
+    {
+      id: 'main',
+      title: '主会话',
+      ...(b.threads[0]?.systemPrompt ? { systemPrompt: str(b.threads[0].systemPrompt, 4000) } : {}),
+    },
+    ...rows(b.threads.slice(1), (r) => ({
+      title: str(r.title, 60),
+      ...(r.systemPrompt ? { systemPrompt: str(r.systemPrompt, 4000) } : {}),
+    })),
   ]
   const threadIds = new Set(threads.map((t) => t.id))
   const messages = rows(b.messages, (r) => {
@@ -66,7 +96,7 @@ export function restore(b, s) {
     text: str(r.text),
     next: time(r.next),
     last: time(r.last ?? 0),
-    repeat: choice(r.repeat, ['once', 'daily', 'weekly']),
+    repeat: choice(r.repeat, ['once', 'daily', 'weekdays', 'weekly', 'monthly']),
     ai: r.ai === true,
     enabled: false,
     status: r.next ? '已暂停' : '已结束',
@@ -79,6 +109,7 @@ export function restore(b, s) {
     timers,
     language: choice(b.language, ['zh', 'en']),
     theme: choice(b.theme, ['system', 'dark', 'light']),
+    ...(b.systemPrompt ? { systemPrompt: str(b.systemPrompt, 4000) } : { systemPrompt: '' }),
     onboarded: true,
   }
 }

@@ -6,10 +6,10 @@ A local-first macOS personal and developer assistant. Swift powers the native de
 
 ## Highlights
 
-- **Multi-Model Streaming Chat**: Presets for OpenAI, Gemini, DashScope, DeepSeek, LM Studio, and local OpenAI-compatible servers; independent threads, local Markdown & code highlighting, single-turn image/text attachments, diagnostics, usage tracking, and opt-in fallback models.
-- **Memory, Todos & Natural-Language Schedules**: Relevance-based memory recall with pinning/toggling, smart todo priority recommendations, and local natural-language scheduling (`daily 09:00 read`, `every Monday 14:30 meeting`, `in 10 minutes rest`) with run history, interruption recovery, and retry.
+- **Multi-Model Streaming Chat**: Presets for OpenAI, Gemini, DashScope, DeepSeek, LM Studio, and local OpenAI-compatible servers; independent threads, global & per-chat system prompts, per-chat model selection, reply regeneration, Markdown export, single-turn image/text attachments, diagnostics, and opt-in fallback models.
+- **Memory, Todos & Natural-Language Schedules**: Relevance-based memory recall with pinning/toggling, smart todo priority recommendations, and local natural-language scheduling (`daily 09:00 read`, `weekdays 09:00 standup`, `monthly 15 10:00 report`, `in 10 minutes rest`) with run history, interruption recovery, and retry.
 - **Isolated CLI Agent Jobs**: Dispatch `codex`, `claude`, or `gemini` on a clean clone of `HEAD` or a chosen branch with concurrency queueing, multi-round revisions, per-file cumulative diffs, **`.patch` export**, approval-gated **safe import into a new local branch**, and one-click cleanup of finished working copies in Data Management.
-- **GitHub Collaboration**: Multi-repo PR/Issue sync, Issue watching routed to Main chat, risk-focused PR review drafts, and PR head verification before posting comments.
+- **GitHub Collaboration**: Multi-repo manual or scheduled background PR/Issue sync, Issue watching routed to Main chat with notifications, risk-focused PR review drafts, and PR head verification before posting comments.
 - **Native macOS Residency & Local Data Center**: Menu bar quick input (`⌃⌥D`), Launch at Login, wake-from-sleep schedule check, privacy-preserving notifications, SQLite + FTS5 search, macOS Keychain credentials, daily backups, restore preview, and history cleanup.
 
 ## Installation

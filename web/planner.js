@@ -54,7 +54,7 @@ export function plan(value, now = Date.now()) {
     return { next: at, repeat: 'once', text: relative[3].trim() }
   }
   const m = s.match(
-    /^(今天|明天|后天|每天|每周[一二三四五六日天]|today|tomorrow|daily|every (?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*(?:at\s*)?(上午|下午|早上|晚上|中午)?\s*(\d{1,2})(?:[:：](\d{2})|点(?:(半)|(\d{1,2})分?)?)(?![半分\d])\s*[,，]?\s*([^，,\s].*)$/i,
+    /^(今天|明天|后天|每天|每个?工作日|工作日|每月\s*\d{1,2}\s*[日号]|每周[一二三四五六日天]|today|tomorrow|daily|every\s+weekday|weekdays?|monthly\s+\d{1,2}|every (?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*(?:at\s*)?(上午|下午|早上|晚上|中午)?\s*(\d{1,2})(?:[:：](\d{2})|点(?:(半)|(\d{1,2})分?)?)(?![半分\d])\s*[,，]?\s*([^，,\s].*)$/i,
   )
   if (!m || !m[7].trim()) return
   const day = m[1].toLowerCase()
@@ -63,17 +63,46 @@ export function plan(value, now = Date.now()) {
   if (hour > 23 || minute > 59 || (m[2] && (!hour || hour > 12))) return
   if (m[2]) hour = (hour % 12) + (/下午|晚上|中午/.test(m[2]) ? 12 : 0)
   const d = new Date(now)
-  const weekly = /^(每周|every)/.test(day)
-  const repeat = weekly ? 'weekly' : /每天|daily/.test(day) ? 'daily' : 'once'
-  const weekday = day.startsWith('每周')
-    ? '日一二三四五六天'.indexOf(day[2]) % 7
-    : ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(day.slice(6, 9))
-  d.setDate(
-    d.getDate() +
-      (weekly ? (weekday - d.getDay() + 7) % 7 : day === '后天' ? 2 : /明天|tomorrow/.test(day) ? 1 : 0),
-  )
-  d.setHours(hour, minute, 0, 0)
-  if (+d <= now && repeat !== 'once') d.setDate(d.getDate() + (weekly ? 7 : 1))
+  const isMonthly = /^(每月|monthly)/.test(day)
+  const isWeekdays = /^(每个?工作日|工作日|every\s+weekday|weekdays?$)/.test(day)
+  const weekly = /^(每周|every (?:mon|tues|wednes|thurs|fri|satur|sun)day)/.test(day)
+  const repeat = isMonthly
+    ? 'monthly'
+    : isWeekdays
+      ? 'weekdays'
+      : weekly
+        ? 'weekly'
+        : /每天|daily/.test(day)
+          ? 'daily'
+          : 'once'
+  if (isMonthly) {
+    const dom = Number(day.match(/\d{1,2}/)[0])
+    if (dom < 1 || dom > 31) return
+    const y = d.getFullYear(),
+      mo = d.getMonth()
+    const maxDay = new Date(y, mo + 1, 0).getDate()
+    d.setFullYear(y, mo, Math.min(dom, maxDay))
+    d.setHours(hour, minute, 0, 0)
+    if (+d <= now) {
+      const nextMax = new Date(y, mo + 2, 0).getDate()
+      d.setFullYear(y, mo + 1, Math.min(dom, nextMax))
+      d.setHours(hour, minute, 0, 0)
+    }
+  } else {
+    const weekday = day.startsWith('每周')
+      ? '日一二三四五六天'.indexOf(day[2]) % 7
+      : ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(day.slice(6, 9))
+    d.setDate(
+      d.getDate() +
+        (weekly ? (weekday - d.getDay() + 7) % 7 : day === '后天' ? 2 : /明天|tomorrow/.test(day) ? 1 : 0),
+    )
+    d.setHours(hour, minute, 0, 0)
+    if (isWeekdays) {
+      while (+d <= now || d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1)
+    } else if (+d <= now && repeat !== 'once') {
+      d.setDate(d.getDate() + (weekly ? 7 : 1))
+    }
+  }
   if (d.getHours() !== hour || +d <= now) return
   return { repeat, next: +d, text: m[7].trim() }
 }

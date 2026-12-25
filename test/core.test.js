@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { engine as openEngine } from '../engine.js'
+import { engine as openEngine, nextTime } from '../engine.js'
 const store = new Map()
 function vault(op, id, input) {
   if (op === 'write') store.set(id, input)
@@ -459,4 +459,94 @@ test('job branch selection, queue limit, patch export, safe branch import and di
   assert.ok(savedJ1.cleaned)
   assert.ok(savedJ1.diff)
   await assert.rejects(reopened.action({ op: 'exportPatch', id: first.id }), /副本已清理/)
+})
+test('system prompts, thread model memory, regenerate and markdown export', async (t) => {
+  const home = temp(t)
+  const seen = []
+  let replyCount = 0
+  const url = await serve(t, (req, res, body) => {
+    seen.push(body)
+    replyCount++
+    res.end(
+      'data: ' +
+        JSON.stringify({ choices: [{ delta: { content: 'reply-' + replyCount } }] }) +
+        '\n\ndata: [DONE]\n\n',
+    )
+  })
+  const app = engine(home)
+  await app.action({ ...model, name: 'M1', model: 'm1', url })
+  const m1 = app.state().models[0].id
+  await app.action({ ...model, name: 'M2', model: 'm2', url })
+  const m2 = app.state().models[1].id
+  await app.action({ op: 'activate', id: m1 })
+  await app.action({ op: 'systemPrompt', text: 'Global rule' })
+  await app.action({ op: 'chat', thread: 'main', text: 'hello' })
+  assert.equal(seen[0].model, 'm1')
+  assert.equal(seen[0].messages[0].role, 'system')
+  assert.equal(seen[0].messages[0].content, 'Global rule')
+  const sub = await app.action({ op: 'newThread', title: 'Code Review' })
+  await app.action({ op: 'threadConfig', id: sub.id, systemPrompt: 'Sub rule', model: m2 })
+  await app.action({ op: 'chat', thread: sub.id, text: 'check this' })
+  assert.equal(seen[1].model, 'm2')
+  assert.equal(seen[1].messages[0].content, 'Sub rule')
+  const firstReply = app.state(sub.id).messages.find((m) => m.role === 'assistant')
+  assert.equal(firstReply.content, 'reply-2')
+  await app.action({ op: 'regenerate', thread: sub.id, id: firstReply.id })
+  const afterRegen = app.state(sub.id).messages
+  assert.equal(afterRegen.length, 2)
+  assert.equal(afterRegen[1].content, 'reply-3')
+  const md = await app.action({ op: 'exportThread', thread: sub.id })
+  assert.equal(md.file, 'Code-Review.md')
+  assert.match(md.content, /# Code Review/)
+  assert.match(md.content, /reply-3/)
+  const snap = await app.action({ op: 'backup' })
+  assert.equal(snap.systemPrompt, 'Global rule')
+  assert.equal(snap.threads.find((x) => x.id === sub.id).systemPrompt, 'Sub rule')
+})
+test('weekday/monthly schedules and GitHub background auto-sync', async (t) => {
+  const fri = new Date(2026, 0, 2, 9, 0, 0, 0)
+  const mon = new Date(nextTime(+fri, 'weekdays', +fri))
+  assert.equal(mon.getDay(), 1)
+  assert.equal(mon.getDate(), 5)
+  const jan31 = new Date(2026, 0, 31, 10, 0, 0, 0)
+  const feb28 = new Date(nextTime(+jan31, 'monthly', +jan31))
+  assert.equal(feb28.getMonth(), 1)
+  assert.equal(feb28.getDate(), 28)
+  const mar31 = new Date(nextTime(+jan31, 'monthly', +feb28))
+  assert.equal(mar31.getMonth(), 2)
+  assert.equal(mar31.getDate(), 31)
+  const p1 = plan('工作日 09:00 站会', +new Date(2026, 0, 2, 10, 0, 0, 0))
+  assert.equal(p1.repeat, 'weekdays')
+  assert.equal(new Date(p1.next).getDay(), 1)
+  const p2 = plan('monthly 15 10:00 report', +new Date(2026, 0, 20, 9, 0, 0, 0))
+  assert.equal(p2.repeat, 'monthly')
+  assert.equal(new Date(p2.next).getMonth(), 1)
+  assert.equal(new Date(p2.next).getDate(), 15)
+  const home = temp(t)
+  let at = 1_700_000_000_000,
+    issueUpdated = '2026-01-01T00:00:00Z',
+    notices = ''
+  const ghBase = await serve(t, (req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    if (req.url.includes('/pulls')) return res.end('[]')
+    if (req.url.includes('/issues'))
+      return res.end(
+        JSON.stringify([
+          { number: 7, title: 'Track bug', state: 'open', comments: 1, updated_at: issueUpdated, user: { login: 'u' } },
+        ]),
+      )
+    res.writeHead(404).end('{}')
+  })
+  const app = engine(home, { ghBase, now: () => at, notify: (c) => (notices += c) })
+  await app.action({ op: 'sync', repo: 'acme/app' })
+  await app.action({ op: 'watch', repo: 'acme/app', number: 7 })
+  await app.action({ op: 'githubAutoSync', minutes: 15 })
+  issueUpdated = '2026-01-02T00:00:00Z'
+  await app.tick()
+  assert.equal(app.state().messages.length, 0)
+  at += 15 * 60000
+  await app.tick()
+  assert.equal(app.state().messages.length, 1)
+  assert.match(app.state().messages[0].content, /acme\/app #7/)
+  assert.equal(notices, 'T')
 })

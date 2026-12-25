@@ -53,6 +53,7 @@ export function openStorage(home, defaults, vault) {
     const add = db.prepare('INSERT INTO messages(id,thread,role,at,body,data) VALUES(?,?,?,?,?,?)')
     for (const op of pending) {
       if (op.clear) db.prepare('DELETE FROM messages WHERE thread=?').run(op.clear)
+      else if (op.remove) db.prepare('DELETE FROM messages WHERE id=?').run(op.remove)
       else if (op.reset) db.exec('DELETE FROM messages')
       else {
         const { id, thread = 'main', role, at, content, ...extra } = op.row
@@ -161,6 +162,8 @@ export function openStorage(home, defaults, vault) {
         })
     },
     all: () => db.prepare('SELECT * FROM messages ORDER BY seq').all().map(unpack),
+    threadMessages: (thread) =>
+      db.prepare('SELECT * FROM messages WHERE thread=? ORDER BY seq').all(thread).map(unpack),
     context: (thread) =>
       db
         .prepare(
@@ -169,6 +172,7 @@ export function openStorage(home, defaults, vault) {
         .all(thread)
         .reverse(),
     add: (row) => pending.push({ row }),
+    removeMessage: (id) => pending.push({ remove: id }),
     clear: (thread) => pending.push({ clear: thread }),
     replace(rows) {
       pending.push({ reset: true })

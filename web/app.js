@@ -220,6 +220,7 @@ function chat() {
     ]
       .map(([k, title, desc]) => btn('nav', icon(k) + title + '<small>' + desc + '</small>', k))
       .join('')}</div></div>`
+  const lastAssistantId = [...rows].reverse().find((m) => m.role === 'assistant')?.id
   return (
     '<div class="chat">' +
     (s.older ? btn('older', L('更早消息', 'Older messages')) : '') +
@@ -227,7 +228,7 @@ function chat() {
     rows
       .map(
         (m) =>
-          `<div id="msg-${m.id}" class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: L('我', 'You'), assistant: 'D', event: L('动态', 'Activity') }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div>${(m.attachments || []).map((n) => tag(n)).join(' ')}<div>${btn('remember', L('存入记忆', 'Remember'), m.id, 'flat')}${btn('todoFrom', L('转为待办', 'Create to-do'), m.id, 'flat')}${m.job ? btn('goJob', L('查看任务', 'View task'), m.job, 'flat') : ''}</div></div>`,
+          `<div id="msg-${m.id}" class="msg ${m.role}"><div class="row">${m.role === 'user' ? '<div class="spacer"></div>' : ''}<strong>${{ user: L('我', 'You'), assistant: 'D', event: L('动态', 'Activity') }[m.role]}</strong><small>${esc(m.model)} ${when(m.at)}</small></div><div class="body">${m.role === 'assistant' ? markdown(m.content) : esc(m.content)}</div>${(m.attachments || []).map((n) => tag(n)).join(' ')}<div>${btn('remember', L('存入记忆', 'Remember'), m.id, 'flat')}${btn('todoFrom', L('转为待办', 'Create to-do'), m.id, 'flat')}${!s.busy && m.id === lastAssistantId ? btn('regenerate', L('重新生成', 'Regenerate'), m.id, 'flat') : ''}${m.job ? btn('goJob', L('查看任务', 'View task'), m.job, 'flat') : ''}</div></div>`,
       )
       .join('') +
     (s.busyThread === thread
@@ -250,7 +251,7 @@ function list() {
         const todo = page === 'todos',
           timer = page === 'timers'
         return `<div class="card"><div class="line">${todo ? `<input aria-label="${L('完成', 'Complete')}" type="checkbox" data-toggle="${r.id}" ${r.done ? 'checked' : ''}>` : ''}<div class="pre ${r.done ? 'done' : ''}">${esc(r.text)}</div></div>
-    <div class="actions">${todo ? tag({ high: L('优先', 'High'), normal: L('普通', 'Normal'), low: L('稍后', 'Later') }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', L('派发任务', 'Assign task'), r.id) : '') : timer ? tag({ once: L('单次', 'Once'), daily: L('每天', 'Daily'), weekly: L('每周', 'Weekly') }[r.repeat]) + tag(r.ai ? L('模型指令', 'Model prompt') : L('提醒', 'Reminder')) + '<small>' + esc(english ? { 已结束: 'Ended', 已暂停: 'Paused', 运行中: 'Running', 待执行: 'Scheduled', 已执行: 'Completed', 上次运行中断: 'Interrupted', 待重试: 'Retry pending' }[r.status] || r.status.replace(/^失败/, 'Failed') : r.status) + (r.retryAt ? ' · ' + when(r.retryAt) : '') + (r.next ? L(' · 下次 ', ' · Next ') + when(r.next) : '') + (r.last ? L(' · 最近 ', ' · Last ') + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? L('取消置顶', 'Unpin') : L('置顶', 'Pin'), r.id) + tag(r.enabled ? L('已启用', 'Enabled') : L('已停用', 'Disabled'))}
+    <div class="actions">${todo ? tag({ high: L('优先', 'High'), normal: L('普通', 'Normal'), low: L('稍后', 'Later') }[r.priority || 'normal'], r.priority === 'high' ? 'warn' : '') + (r.due ? tag(when(r.due), !r.done && r.due < Date.now() ? 'warn' : '') : '') + (!r.done ? btn('delegate', L('派发任务', 'Assign task'), r.id) : '') : timer ? tag({ once: L('单次', 'Once'), daily: L('每天', 'Daily'), weekdays: L('工作日', 'Weekdays'), weekly: L('每周', 'Weekly'), monthly: L('每月', 'Monthly') }[r.repeat]) + tag(r.ai ? L('模型指令', 'Model prompt') : L('提醒', 'Reminder')) + '<small>' + esc(english ? { 已结束: 'Ended', 已暂停: 'Paused', 运行中: 'Running', 待执行: 'Scheduled', 已执行: 'Completed', 上次运行中断: 'Interrupted', 待重试: 'Retry pending' }[r.status] || r.status.replace(/^失败/, 'Failed') : r.status) + (r.retryAt ? ' · ' + when(r.retryAt) : '') + (r.next ? L(' · 下次 ', ' · Next ') + when(r.next) : '') + (r.last ? L(' · 最近 ', ' · Last ') + when(r.last) : '') + '</small>' : btn('pin', r.pinned ? L('取消置顶', 'Unpin') : L('置顶', 'Pin'), r.id) + tag(r.enabled ? L('已启用', 'Enabled') : L('已停用', 'Disabled'))}
     <div class="spacer"></div>${timer && r.history?.[0]?.retryable ? btn('retryTimer', L('重试', 'Retry'), r.id) : ''}${!todo && (!timer || r.next || r.retryAt) ? btn('toggle', r.retryAt ? L('停止重试', 'Cancel retry') : r.enabled ? L('停用', 'Disable') : L('启用', 'Enable'), r.id) : ''}${!timer ? btn('edit', L('编辑', 'Edit'), r.id) : ''}${btn('remove', L('删除', 'Delete'), r.id, 'flat danger')}</div>
      ${timer && r.history?.length ? `<details><summary>${L('执行历史', 'Run history')} · ${r.history.length}</summary>${r.history.map((h) => '<p>' + when(h.at) + ' · ' + esc(h.status) + ' · ' + esc(h.note || '') + '</p>').join('')}</details>` : ''}</div>`
       })
@@ -491,7 +492,15 @@ function settings() {
             .join('')}</select></div>`,
       )
       .join('')}</div>
-    <h2>GitHub</h2><div class="card"><div class="row">${s.hasToken ? L('Token 已设置', 'Token configured') : L('未设置 Token', 'Token not configured')}<div class="spacer"></div>${btn('token', L('设置 Token', 'Settings Token'))}${s.hasToken ? btn('clearToken', L('清除 Token', 'Clear Token')) : ''}</div></div>
+    <h2>${L('默认系统提示词', 'Default system prompt')}</h2><div class="card"><p class="pre">${esc(s.systemPrompt) || L('未设置。可在各会话顶部单独覆盖。', 'Not set. Can also be overridden per chat.')}</p><div class="actions">${btn('globalPrompt', L('编辑系统提示词', 'Edit system prompt'))}</div></div>
+    <h2>GitHub</h2><div class="card"><div class="row">${s.hasToken ? L('Token 已设置', 'Token configured') : L('未设置 Token', 'Token not configured')}<div class="spacer"></div>${btn('token', L('设置 Token', 'Settings Token'))}${s.hasToken ? btn('clearToken', L('清除 Token', 'Clear Token')) : ''}</div><div class="row">${L('后台自动同步', 'Background auto-sync')}<div class="spacer"></div><select id="githubAutoSync" aria-label="${L('后台自动同步', 'Background auto-sync')}">${[
+      [0, L('关闭（手动同步）', 'Off (manual)')],
+      [15, L('每 15 分钟', 'Every 15 min')],
+      [30, L('每 30 分钟', 'Every 30 min')],
+      [60, L('每 60 分钟', 'Every 60 min')],
+    ]
+      .map(([v, l]) => opt(String(v), l, String(s.githubAutoSync || 0)))
+      .join('')}</select></div></div>
     <h2>${L('备份与恢复', 'Backup and restore')}</h2><div class="card"><p>${L('明文文件含会话、记忆、待办、定时任务、语言与主题。密钥、仓库、模型和执行记录仅留本机。请妥善保存。', 'Plaintext includes conversations, memories, to-dos, schedules, language and theme. Keys, repositories, models and run history stay on this device. Store securely.')}</p><div class="actions">${btn('storage', L('数据管理', 'Data management'))}${btn('backup', L('导出备份', 'Export backup'))}${btn('restore', L('恢复备份', 'Restore backup'))}<input id="restoreFile" hidden type="file" accept=".json"></div></div>
     <h2>${L('智能体', 'Agent')} CLI</h2><div class="card">${Object.entries(s.tools)
       .map(
@@ -500,7 +509,7 @@ function settings() {
       )
       .join(
         '',
-      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.13.5　${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</p></div>`
+      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.16.0　${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</p></div>`
   )
 }
 function render(scroll = false) {
@@ -548,21 +557,26 @@ function render(scroll = false) {
       '<div class="status"><i class="dot"></i>本地服务已连接</div>',
       '<div class="status"><i class="dot"></i>Local service connected</div>',
     )
+  const curThread = s.threads.find((t) => t.id === thread) || s.threads[0]
+  const activeModelId =
+    (curThread?.model && s.models.some((m) => m.id === curThread.model) ? curThread.model : s.active) || ''
   $('header').innerHTML =
     '<strong>' +
     (page === 'chat'
       ? thread === 'main'
         ? names.chat
-        : esc(s.threads.find((t) => t.id === thread).title)
+        : esc(curThread.title)
       : names[page]) +
     '</strong><div class="spacer"></div>' +
     (page === 'chat'
-      ? (thread === 'main'
+      ? btn('threadPrompt', L('提示词', 'Prompt'), '', curThread?.systemPrompt ? 'on' : '') +
+        btn('exportThread', L('导出', 'Export')) +
+        (thread === 'main'
           ? ''
           : btn('renameThread', L('改名', 'Rename')) +
             btn('deleteThread', L('删除', 'Delete'), '', 'flat danger')) +
         (s.models.length
-          ? `<select id="models" aria-label="${L('默认模型', 'Default model')}">${s.models.map((m) => opt(m.id, m.name + ' · ' + m.model, s.active)).join('')}</select>`
+          ? `<select id="models" aria-label="${L('默认模型', 'Default model')}">${s.models.map((m) => opt(m.id, m.name + ' · ' + m.model, activeModelId)).join('')}</select>`
           : btn('addModel', L('＋ 连接模型', '＋ Connect a model'))) +
         (s.messages.some((m) => m.thread === thread) ? btn('clear', L('清空', 'Clear'), '', 'flat') : '')
       : '')
@@ -655,7 +669,13 @@ function edit(list, r = {}) {
         select(
           L('重复', 'Repeat'),
           'repeat',
-          { once: L('只执行一次', 'Once'), daily: L('每天', 'Daily'), weekly: L('每周', 'Weekly') },
+          {
+            once: L('只执行一次', 'Once'),
+            daily: L('每天', 'Daily'),
+            weekdays: L('工作日（周一至周五）', 'Weekdays (Mon–Fri)'),
+            weekly: L('每周', 'Weekly'),
+            monthly: L('每月', 'Monthly'),
+          },
           r.repeat,
         ) +
         L(
@@ -1019,6 +1039,47 @@ async function click(a, k) {
     case 'nav':
       if (k === 'chat') return switchThread('main')
       return nav(k)
+    case 'globalPrompt':
+    case 'threadPrompt': {
+      const isGlobal = a === 'globalPrompt'
+      const cur = isGlobal ? s.systemPrompt || '' : s.threads.find((t) => t.id === thread)?.systemPrompt || ''
+      return modal(
+        isGlobal ? L('默认系统提示词', 'Default system prompt') : L('会话系统提示词', 'Chat system prompt'),
+        `<label>${L('系统提示词（留空则清除）', 'System prompt (leave blank to clear)')}<textarea name="text" maxlength="4000">${esc(cur)}</textarea></label>` +
+          (isGlobal
+            ? L(
+                '<small>所有未单独设置提示词的会话都会附带此系统提示词。</small>',
+                '<small>Applied to all chats unless overridden per chat.</small>',
+              )
+            : L(
+                '<small>仅对当前会话生效，留空则沿用「设置」中的默认系统提示词。</small>',
+                '<small>Applies to this chat only. Leave blank to inherit the global default.</small>',
+              )),
+        async (p) => {
+          if (isGlobal) await act('systemPrompt', { text: p.text })
+          else await act('threadConfig', { id: thread, systemPrompt: p.text })
+          toast(L('已保存', 'Saved'))
+        },
+      )
+    }
+    case 'exportThread': {
+      const res = await api({ op: 'exportThread', thread })
+      const native = window.webkit?.messageHandlers?.backup
+      if (native) return native.postMessage({ name: res.file, content: res.content })
+      const link = document.createElement('a')
+      link.download = res.file
+      link.href = URL.createObjectURL(new Blob([res.content], { type: 'text/markdown;charset=utf-8' }))
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+      return
+    }
+    case 'regenerate': {
+      if (s.busy) return
+      api({ op: 'regenerate', thread, id: k })
+        .catch((e) => toast(e.message))
+        .finally(() => refresh(true))
+      return
+    }
     case 'send':
       return send()
     case 'stop':
@@ -1057,8 +1118,8 @@ async function click(a, k) {
         L('自然语言定时任务', 'Schedule in natural language'),
         area(
           L(
-            '例如，每天上午9点 读书、每周一 14:30 周会、10分钟后 休息',
-            'Examples: daily 09:00 read, every Monday 14:30 meeting, in 10 minutes rest',
+            '例如，每天上午9点 读书、工作日 09:00 站会、每月15日 10:00 报销、每周一 14:30 周会、10分钟后 休息',
+            'Examples: daily 09:00 read, weekdays 09:00 standup, monthly 15 10:00 report, every Monday 14:30 meeting, in 10 minutes rest',
           ),
         ),
         (p) => {
@@ -1288,9 +1349,13 @@ document.onchange = async (e) => {
       return
     }
     if (el.id === 'theme') await act('theme', { value: el.value })
+    if (el.id === 'githubAutoSync') await act('githubAutoSync', { minutes: Number(el.value) })
     if (el.dataset.policy) await act('policy', { name: el.dataset.policy, mode: el.value })
     if (el.dataset.toggle) await act('toggle', { list: page, id: el.dataset.toggle })
-    if (el.id === 'models') await act('activate', { id: el.value })
+    if (el.id === 'models') {
+      if (thread === 'main') await act('activate', { id: el.value })
+      else await act('threadConfig', { id: thread, model: el.value })
+    }
     if (el.id === 'repos') {
       repo = el.value
       render(true)
