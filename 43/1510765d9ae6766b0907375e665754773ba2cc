@@ -1,0 +1,25 @@
+README.en.md
+  s_1f988ee7ef27fa::t_296c7cca5f0e48 7-8
+README.md
+  s_1f988ee7ef27fa::t_09c33a9617e66e 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "431510765d9ae6766b0907375e665754773ba2cc",
+  "prompts": {},
+  "sessions": {
+    "s_1f988ee7ef27fa": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "5971c575-e6de-4741-94aa-211359d4df34",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_09c33a9617e66e": 15,
+    "t_296c7cca5f0e48": 15
+  }
+}
