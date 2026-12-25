@@ -4,6 +4,8 @@
 
 A local-first macOS personal and developer assistant. Swift powers the native desktop shell, menu bar residency, Keychain integration, and system proxy transport, while the Node.js 22 standard library handles chat, memory, todos, schedules, isolated CLI agent runs, and GitHub workflows — with zero heavy runtime dependencies and all data kept on your machine.
 
+![Dawn Community Preview](docs/preview.png)
+
 ## Highlights
 
 - **Multi-Model Streaming Chat**: Presets for OpenAI, Gemini, DashScope, DeepSeek, LM Studio, and local OpenAI-compatible servers; independent threads, global & per-chat system prompts, per-chat model selection, reply regeneration, Markdown export, single-turn image/text attachments, diagnostics, and opt-in fallback models.
