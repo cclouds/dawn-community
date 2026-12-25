@@ -1,0 +1,57 @@
+test/core.test.js
+  s_1f988ee7ef27fa::t_655a6da64972a1 553-618
+README.md
+  s_1f988ee7ef27fa::t_10e39f94429129 11
+agents.js
+  s_1f988ee7ef27fa::t_b086b8f02bdb58 22-29,38-70,156-159,198
+package.json
+  s_1f988ee7ef27fa::t_e1daa14a725b97 3
+engine.js
+  s_1f988ee7ef27fa::t_75fd91e893e1d6 6,9,14-15,26-35,95-96,156,162-165,220-222,229,236,283,424-454,536-544
+web/app.js
+  s_1f988ee7ef27fa::t_988888a46a2c88 224,238-243,324-327,333,342,516,518-519,521-533,859-864,1178-1218
+scripts/build.sh
+  s_1f988ee7ef27fa::t_fe415f1820b1e0 41
+docs/features.md
+  s_1f988ee7ef27fa::t_8bb73ca5f73891 91-96
+README.en.md
+  s_1f988ee7ef27fa::t_46d1d64f9f87fa 11
+errors.js
+  s_1f988ee7ef27fa::t_e5e361f5dc6831 61
+  s_1f988ee7ef27fa::t_73e919816afb07 58-60
+web/planner.js
+  s_1f988ee7ef27fa::t_92a37f61247cea 109-127
+CHANGELOG.md
+  s_1f988ee7ef27fa::t_c5ce2b97651eab 5-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "1192a5ab944d21b1a7ff68668546d65acde726ba",
+  "prompts": {},
+  "sessions": {
+    "s_1f988ee7ef27fa": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "5971c575-e6de-4741-94aa-211359d4df34",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_10e39f94429129": 13,
+    "t_46d1d64f9f87fa": 13,
+    "t_655a6da64972a1": 13,
+    "t_73e919816afb07": 13,
+    "t_75fd91e893e1d6": 13,
+    "t_8bb73ca5f73891": 13,
+    "t_92a37f61247cea": 13,
+    "t_988888a46a2c88": 13,
+    "t_b086b8f02bdb58": 13,
+    "t_c5ce2b97651eab": 13,
+    "t_e1daa14a725b97": 13,
+    "t_e5e361f5dc6831": 13,
+    "t_fe415f1820b1e0": 13
+  }
+}
