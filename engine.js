@@ -3,14 +3,16 @@ import { redact } from './credentials.js'
 import { openStorage } from './storage.js'
 import { localError } from './errors.js'
 import { backup, restore } from './backup.js'
-import { canonical, recall, priority } from './web/planner.js'
+import { canonical, recall, priority, suggestMemory } from './web/planner.js'
 import { attachments } from './attachments.js'
 import { randomUUID as id } from 'node:crypto'
-import { existsSync, realpathSync, mkdirSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   commands,
   executable,
+  normalizeCustomAgent,
+  resolveAgent,
   repository,
   branchName,
   verifySourceBranch,
@@ -20,6 +22,16 @@ import {
 } from './agents.js'
 import { requestModel } from './services.js'
 import { endpoint, proxy, github } from './network.js'
+
+const appVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+export function compareVersions(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split('.').map((n) => Number(n) || 0)
+  const pb = String(b || '').replace(/^v/i, '').split('.').map((n) => Number(n) || 0)
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1
+  }
+  return 0
+}
 
 export function nextTime(at, repeat, now) {
   if (repeat === 'once') return 0
@@ -80,6 +92,8 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {},
   const snapshot = () => backup({ ...s, messages: store.all() })
   const center = dataCenter(home, store, snapshot, now)
   s.usage ??= {}
+  s.customAgents ??= []
+  s.suggestions ??= []
   const language = () => s.language || 'zh'
   const L = (zh, en) => (language() === 'en' ? en : zh)
   const running = new Map(),
@@ -139,12 +153,16 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {},
           : s.usage,
       threads: s.threads.map((t) => (t.id === 'main' ? { ...t, title: L('主会话', 'Main chat') } : t)),
       version,
+      versionName: appVersion,
       partial,
       busy: !!chat,
       busyThread: chat?.thread,
       hasToken: !!token,
       models: models.map(({ key, ...m }) => ({ ...m, hasKey: !!key })),
-      tools: Object.fromEntries(Object.keys(commands).map((k) => [k, executable(k) || ''])),
+      tools: Object.fromEntries([
+        ...Object.keys(commands).map((k) => [k, executable(k) || '']),
+        ...s.customAgents.map((a) => [a.id, executable(a.command) || '']),
+      ]),
     }
   }
   function authorize(kind, data, label) {
@@ -199,22 +217,23 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {},
     const { agent } = data,
       repo = repository(data.repo),
       branch = verifySourceBranch(repo, data.branch),
-      input = text(data.text)
-    check(Object.hasOwn(commands, agent) && executable(agent), '请安装智能体 CLI 并登录')
+      input = text(data.text),
+      spec = resolveAgent(agent, s.customAgents)
+    check(spec && executable(spec.command), '请安装智能体 CLI 并登录')
     if (data.todo) get(s.todos, data.todo)
     authorize(
       'run',
       data,
       language() === 'en'
         ? 'Run ' +
-            agent +
+            spec.name +
             ' on a ' +
             (branch ? 'branch "' + branch + '"' : 'HEAD') +
             ' copy of ' +
             repo +
             '? The CLI can access code and incur model fees.'
         : '使用 ' +
-            agent +
+            spec.name +
             ' 处理 ' +
             repo +
             ' 的 ' +
@@ -261,7 +280,7 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {},
     running.set(key, ctrl)
     save()
     const mask = (value) => redact(value, [s.token, ...s.models.map((m) => m.key)])
-    execute(job, AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)]), save, mask)
+    execute(job, AbortSignal.any([ctrl.signal, AbortSignal.timeout(3600000)]), save, mask, s.customAgents)
       .then(() => {
         job.status = 'review'
         notify('J')
@@ -402,6 +421,37 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {},
       check([0, 15, 30, 60].includes(minutes))
       s.githubAutoSync = minutes
       if (minutes) s.githubAutoSyncAt = now()
+    } else if (op === 'saveAgent') {
+      const parsed = normalizeCustomAgent(data)
+      if (key) {
+        Object.assign(get(s.customAgents, key), parsed)
+      } else {
+        s.customAgents.push({ id: 'custom-' + id().slice(0, 8), ...parsed })
+      }
+    } else if (op === 'removeAgent') {
+      s.customAgents = s.customAgents.filter((a) => a.id !== key)
+    } else if (op === 'acceptSuggestion') {
+      const item = get(s.suggestions, key)
+      s.suggestions = s.suggestions.filter((x) => x.id !== key)
+      if (!s.memory.some((m) => canonical(m.text) === canonical(item.text))) {
+        s.memory.unshift({ id: id(), text: item.text, enabled: true, done: false, at: now() })
+      }
+    } else if (op === 'dismissSuggestion') {
+      s.suggestions = s.suggestions.filter((x) => x.id !== key)
+    } else if (op === 'checkUpdate') {
+      const rel = await gh('/repos/cclouds/dawn-community/releases/latest')
+      const latest = String(rel?.tag_name || '').trim()
+      check(latest, '未能获取最新版本信息')
+      s.updateInfo = {
+        checkedAt: now(),
+        current: appVersion,
+        latest,
+        available: compareVersions(latest, appVersion) > 0,
+        url: rel.html_url || 'https://github.com/cclouds/dawn-community/releases/latest',
+        notes: String(rel.body || '').slice(0, 1200),
+      }
+      save()
+      return s.updateInfo
     } else if (op === 'exportThread') {
       const row = get(s.threads, data.thread || 'main')
       const msgs = store.threadMessages(row.id)
@@ -483,6 +533,15 @@ export function engine(home, { vault, ghBase, now = Date.now, notify = () => {},
         files = attachments(data.files)
         input = text(data.text)
         message('user', input, { thread, attachments: files.map((f) => f.name) })
+        const candidate = suggestMemory(input)
+        if (
+          candidate &&
+          !s.memory.some((x) => canonical(x.text) === canonical(candidate)) &&
+          !s.suggestions.some((x) => canonical(x.text) === canonical(candidate))
+        ) {
+          s.suggestions.unshift({ id: id(), text: candidate, thread, at: now() })
+          s.suggestions = s.suggestions.slice(0, 10)
+        }
       }
       save()
       const memories = recall(s.memory, input)

@@ -106,3 +106,22 @@ export function plan(value, now = Date.now()) {
   if (d.getHours() !== hour || +d <= now) return
   return { repeat, next: +d, text: m[7].trim() }
 }
+export function suggestMemory(input) {
+  const text = String(input || '').trim()
+  if (text.length < 4 || text.length > 400 || text.includes('\n')) return ''
+  const zh = text.match(
+    /^(?:请记住|记住|备忘|以后|今后|默认|我(?:偏好|习惯|喜欢|常用|主要用|是做|负责|的名字是)|我们(?:项目|团队)(?:使用|采用|约定))\s*[：:,，]?\s*(.+)$/,
+  )
+  if (zh) {
+    const body = /^(?:请记住|记住|备忘)\s*[：:,，]?\s*/.test(text) ? zh[1].trim() : text
+    return body.length >= 4 && body.length <= 240 ? body : ''
+  }
+  const en = text.match(
+    /^(?:please\s+remember(?:\s+that)?|remember(?:\s+that)?|from\s+now\s+on,?|always\s+use|i\s+prefer|our\s+(?:project|team)\s+uses|my\s+name\s+is)\s*[:,-]?\s*(.+)$/i,
+  )
+  if (en) {
+    const body = /^(?:please\s+)?remember(?:\s+that)?\s*[:,-]?\s*/i.test(text) ? en[1].trim() : text
+    return body.length >= 4 && body.length <= 240 ? body : ''
+  }
+  return ''
+}

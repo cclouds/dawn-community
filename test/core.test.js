@@ -550,3 +550,69 @@ test('weekday/monthly schedules and GitHub background auto-sync', async (t) => {
   assert.match(app.state().messages[0].content, /acme\/app #7/)
   assert.equal(notices, 'T')
 })
+test('custom CLI agents, memory suggestions and in-app update check', async (t) => {
+  const home = temp(t),
+    repo = join(home, 'repo'),
+    bin = join(home, 'bin')
+  mkdirSync(repo)
+  mkdirSync(bin)
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: repo,
+      encoding: 'utf8',
+      env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@local', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@local' },
+    })
+  git('init', '-q')
+  writeFileSync(join(repo, 'demo.txt'), 'before\n')
+  git('add', '.')
+  git('commit', '-qm', 'init')
+  const customBin = join(bin, 'my-agent')
+  writeFileSync(customBin, '#!/bin/sh\necho "$1" > arg1.txt\necho "custom-ok"\n', { mode: 0o700 })
+  const ghBase = await serve(t, (req, res) => {
+    res.setHeader('Content-Type', 'application/json')
+    if (req.url === '/repos/cclouds/dawn-community/releases/latest') {
+      return res.end(
+        JSON.stringify({
+          tag_name: 'v9.9.9',
+          html_url: 'https://github.com/cclouds/dawn-community/releases/tag/v9.9.9',
+          body: 'Big release',
+        }),
+      )
+    }
+    res.end('data: {"choices":[{"delta":{"content":"noted"}}]}\n\ndata: [DONE]\n\n')
+  })
+  const app = engine(home, { ghBase })
+  await app.action({ op: 'saveAgent', name: 'MyAgent', command: customBin, args: ['--prompt={prompt}'] })
+  const agentId = app.state().customAgents[0].id
+  assert.equal(app.state().tools[agentId], customBin)
+  const run = await approved(app, { op: 'run', agent: agentId, repo, text: 'custom task' })
+  const deadline = Date.now() + 8000
+  while (Date.now() < deadline) {
+    if (app.state().jobs.find((j) => j.id === run.id).status === 'review') break
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  const job = app.state().jobs.find((j) => j.id === run.id)
+  assert.equal(job.status, 'review')
+  assert.match(job.result, /custom-ok/)
+  assert.match(job.diff, /--prompt=/)
+  await app.action({ op: 'removeAgent', id: agentId })
+  assert.equal(app.state().customAgents.length, 0)
+
+  await app.action({ ...model, url: ghBase })
+  await app.action({ op: 'chat', thread: 'main', text: '请记住：我们项目默认使用 TypeScript 和 pnpm' })
+  assert.equal(app.state().suggestions.length, 1)
+  assert.equal(app.state().suggestions[0].text, '我们项目默认使用 TypeScript 和 pnpm')
+  await app.action({ op: 'acceptSuggestion', id: app.state().suggestions[0].id })
+  assert.equal(app.state().suggestions.length, 0)
+  assert.equal(app.state().memory.length, 1)
+  await app.action({ op: 'chat', thread: 'main', text: 'I prefer concise bullet points' })
+  assert.equal(app.state().suggestions.length, 1)
+  await app.action({ op: 'dismissSuggestion', id: app.state().suggestions[0].id })
+  assert.equal(app.state().suggestions.length, 0)
+  assert.equal(app.state().memory.length, 1)
+
+  const upd = await app.action({ op: 'checkUpdate' })
+  assert.equal(upd.available, true)
+  assert.equal(upd.latest, 'v9.9.9')
+  assert.equal(app.state().versionName, '0.17.0')
+})

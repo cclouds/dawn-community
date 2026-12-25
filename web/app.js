@@ -221,6 +221,7 @@ function chat() {
       .map(([k, title, desc]) => btn('nav', icon(k) + title + '<small>' + desc + '</small>', k))
       .join('')}</div></div>`
   const lastAssistantId = [...rows].reverse().find((m) => m.role === 'assistant')?.id
+  const hints = (s.suggestions || []).filter((x) => x.thread === thread)
   return (
     '<div class="chat">' +
     (s.older ? btn('older', L('更早消息', 'Older messages')) : '') +
@@ -234,6 +235,12 @@ function chat() {
     (s.busyThread === thread
       ? `<div class="msg"><strong>D</strong><div class="body" id="stream">${esc(s.partial) || L('正在生成…', 'Generating…')}</div></div>`
       : '') +
+    hints
+      .map(
+        (h) =>
+          `<div class="card"><div class="row">${tag(L('建议记住', 'Suggested memory'), 'green')}<span>${esc(h.text)}</span><div class="spacer"></div>${btn('acceptSuggestion', L('存入记忆', 'Save'), h.id, 'primary')}${btn('dismissSuggestion', L('忽略', 'Dismiss'), h.id, 'flat')}</div></div>`,
+      )
+      .join('') +
     '</div>'
   )
 }
@@ -314,12 +321,16 @@ function jobDetail(j) {
   ${changes(j)}
 `
 }
+function agentLabel(id) {
+  const builtIn = { codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI' }
+  return builtIn[id] || (s.customAgents || []).find((a) => a.id === id)?.name || id
+}
 function jobs() {
   return (
     `<div class="bar"><div class="row">${Object.entries(s.tools)
       .map(([name, path]) =>
         tag(
-          name + (path ? L(' · 已找到', ' · Available') : L(' · 未安装', ' · Not installed')),
+          esc(agentLabel(name)) + (path ? L(' · 已找到', ' · Available') : L(' · 未安装', ' · Not installed')),
           path ? 'green' : 'warn',
         ),
       )
@@ -328,7 +339,7 @@ function jobs() {
       .map(
         (
           j,
-        ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${j.agent}</strong>${tag({ queued: L('排队中', 'Queued'), running: L('执行中', 'Running'), review: L('待验收', 'Awaiting review'), done: L('已验收', 'Accepted'), failed: L('失败', 'Failed'), cancelled: L('已取消', 'Cancelled'), interrupted: L('中断', 'Interrupted') }[j.status], j.status === 'failed' ? 'warn' : '')}${j.branch ? tag(j.branch) : ''}${j.importedBranch ? tag(L('已导入 · ', 'Imported · ') + j.importedBranch, 'green') : ''}${j.cleaned ? tag(L('副本已清理', 'Copy cleaned')) : ''}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>${L('仓库', 'Repository')} · ${esc(j.repo)}<br>${L('副本', 'Working copy')} · ${esc(j.dir)}</p>
+        ) => `<div class="card" id="job-${j.id}"><div class="row"><strong>${esc(agentLabel(j.agent))}</strong>${tag({ queued: L('排队中', 'Queued'), running: L('执行中', 'Running'), review: L('待验收', 'Awaiting review'), done: L('已验收', 'Accepted'), failed: L('失败', 'Failed'), cancelled: L('已取消', 'Cancelled'), interrupted: L('中断', 'Interrupted') }[j.status], j.status === 'failed' ? 'warn' : '')}${j.branch ? tag(j.branch) : ''}${j.importedBranch ? tag(L('已导入 · ', 'Imported · ') + j.importedBranch, 'green') : ''}${j.cleaned ? tag(L('副本已清理', 'Copy cleaned')) : ''}<small>${when(j.at)}</small></div><p class="pre">${esc(j.text)}</p><p>${L('仓库', 'Repository')} · ${esc(j.repo)}<br>${L('副本', 'Working copy')} · ${esc(j.dir)}</p>
   ${btn('jobDetail', L('执行日志与变更', 'Run log and changes'), j.id)}
   <div id="detail-${j.id}">${openedJob?.id === j.id ? jobDetail(openedJob) : ''}</div>
   <div class="actions">${['running', 'queued'].includes(j.status) ? btn('cancel', L('取消执行', 'Cancel run'), j.id) : btn('again', L('重新派发', 'Start over'), j.id)}${j.base && !j.cleaned && !['running', 'queued', 'done'].includes(j.status) ? btn('revise', L('继续修改', 'Request changes'), j.id) : ''}${j.base && !j.cleaned && ['review', 'done'].includes(j.status) ? btn('exportPatch', L('导出补丁', 'Export patch'), j.id) + btn('importBranch', L('导入新分支', 'Import to branch'), j.id) : ''}${j.status === 'review' ? btn('accept', L('验收完成', 'Accept'), j.id, 'primary') : ''}</div></div>`,
@@ -502,14 +513,24 @@ function settings() {
       .map(([v, l]) => opt(String(v), l, String(s.githubAutoSync || 0)))
       .join('')}</select></div></div>
     <h2>${L('备份与恢复', 'Backup and restore')}</h2><div class="card"><p>${L('明文文件含会话、记忆、待办、定时任务、语言与主题。密钥、仓库、模型和执行记录仅留本机。请妥善保存。', 'Plaintext includes conversations, memories, to-dos, schedules, language and theme. Keys, repositories, models and run history stay on this device. Store securely.')}</p><div class="actions">${btn('storage', L('数据管理', 'Data management'))}${btn('backup', L('导出备份', 'Export backup'))}${btn('restore', L('恢复备份', 'Restore backup'))}<input id="restoreFile" hidden type="file" accept=".json"></div></div>
-    <h2>${L('智能体', 'Agent')} CLI</h2><div class="card">${Object.entries(s.tools)
+    <div class="bar"><h2>${L('智能体', 'Agent')} CLI</h2>${btn('addAgent', L('＋ 自定义 CLI', '＋ Custom CLI'))}</div><div class="card">${['codex', 'claude', 'gemini']
       .map(
-        ([name, path]) =>
-          `<div class="row">${name}<small>${esc(path) || L('未安装', 'Not installed')}</small></div>`,
+        (name) =>
+          `<div class="row">${name}<small>${esc(s.tools[name]) || L('未安装', 'Not installed')}</small></div>`,
       )
-      .join(
-        '',
-      )}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div><p>Dawn Community · v0.16.0　${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</p></div>`
+      .join('')}${(s.customAgents || [])
+      .map(
+        (a) =>
+          `<div class="row"><strong>${esc(a.name)}</strong><small>${esc(a.command)} · ${esc(s.tools[a.id]) || L('未安装', 'Not installed')}</small><div class="spacer"></div>${btn('editAgent', L('编辑', 'Edit'), a.id)}${btn('removeAgent', L('删除', 'Delete'), a.id, 'flat danger')}</div>`,
+      )
+      .join('')}<p>${L('请在终端完成对应', 'Sign in to each')} CLI ${L('的登录。检测到命令只表示文件存在。', 'in Terminal. Detection only checks for the executable.')}</p></div>
+    <h2>${L('关于与更新', 'About & Updates')}</h2><div class="card"><div class="row"><strong>Dawn Community · v${esc(s.versionName || '0.17.0')}</strong><div class="spacer"></div>${btn('checkUpdate', L('检查更新', 'Check for updates'))}</div>${
+      s.updateInfo
+        ? s.updateInfo.available
+          ? `<p>${tag(L('发现新版本 · ', 'Update available · ') + esc(s.updateInfo.latest), 'green')} <a target="_blank" rel="noreferrer" href="${esc(s.updateInfo.url)}">${L('前往下载 ↗', 'Download release ↗')}</a></p><small>Homebrew: <code>brew upgrade --cask dawn-community</code></small>`
+          : `<small>${L('已是最新版本 · 检查于 ', 'Up to date · Checked ')}${when(s.updateInfo.checkedAt)}</small>`
+        : `<small>${L('凭据保存在 macOS 钥匙串中。', 'Credentials are stored in macOS Keychain.')}</small>`
+    }</div></div>`
   )
 }
 function render(scroll = false) {
@@ -835,7 +856,12 @@ function job(j = {}) {
     select(
       L('智能体', 'Agent'),
       'agent',
-      { codex: 'Codex', claude: 'Claude Code', gemini: 'Gemini CLI' },
+      {
+        codex: 'Codex',
+        claude: 'Claude Code',
+        gemini: 'Gemini CLI',
+        ...Object.fromEntries((s.customAgents || []).map((a) => [a.id, a.name])),
+      },
       j.agent,
     ) +
       input(
@@ -1149,6 +1175,47 @@ async function click(a, k) {
       if (await confirmIt(L('确认删除这条记录？', 'Delete this item?')))
         return act('delete', { list: page, id: k })
       return
+    case 'addAgent':
+    case 'editAgent': {
+      const cur = a === 'editAgent' ? (s.customAgents || []).find((x) => x.id === k) || {} : {}
+      return modal(
+        cur.id ? L('编辑自定义 CLI', 'Edit custom CLI') : L('添加自定义 CLI', 'Add custom CLI'),
+        input(L('名称', 'Name'), 'name', cur.name, 'text', 'required maxlength=40 placeholder="OpenCode / Aider"') +
+          input(
+            L('命令名或绝对路径', 'Command or absolute path'),
+            'command',
+            cur.command,
+            'text',
+            'required maxlength=240 placeholder="opencode"',
+          ) +
+          `<label>${L('参数模板（每行一个参数，用 {prompt} 表示任务提示词）', 'Arguments (one per line, use {prompt} for task prompt)')}<textarea name="args" placeholder="run&#10;{prompt}">${esc((cur.args || []).join('\n'))}</textarea></label>` +
+          L(
+            '<small>不使用 Shell 执行，防止命令注入。若未写 {prompt}，任务提示词会作为最后一个参数传入。</small>',
+            '<small>Executed directly without a shell. If {prompt} is omitted, the prompt is appended as the final argument.</small>',
+          ),
+        async (p) => {
+          await act('saveAgent', { id: cur.id, name: p.name, command: p.command, args: p.args })
+          toast(L('已保存', 'Saved'))
+        },
+      )
+    }
+    case 'removeAgent':
+      if (await confirmIt(L('删除此自定义 CLI 配置？', 'Delete this custom CLI configuration?')))
+        return act('removeAgent', { id: k })
+      return
+    case 'acceptSuggestion':
+      await act('acceptSuggestion', { id: k })
+      return toast(L('已存入记忆', 'Saved to memory'))
+    case 'dismissSuggestion':
+      return act('dismissSuggestion', { id: k })
+    case 'checkUpdate': {
+      const info = await act('checkUpdate')
+      return toast(
+        info.available
+          ? L('发现新版本 · ', 'Update available · ') + info.latest
+          : L('当前已是最新版本', 'Already up to date'),
+      )
+    }
     case 'newJob':
       return job()
     case 'revise':

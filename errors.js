@@ -55,6 +55,10 @@ const errors = new Map([
   ['目标分支已存在，请换一个分支名', 'Target branch already exists. Choose another name.'],
   ['没有可重新生成的提问', 'No previous user message found to regenerate'],
   ['当前会话暂无消息', 'This chat has no messages to export'],
+  ['智能体名称无效', 'Invalid agent name'],
+  ['CLI 命令无效', 'Invalid CLI command'],
+  ['CLI 参数无效', 'Invalid CLI arguments'],
+  ['未能获取最新版本信息', 'Could not fetch latest release info'],
 ])
 export function localError(lang, msg) {
   if (lang !== 'en' || !msg) return msg

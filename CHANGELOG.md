@@ -2,6 +2,12 @@
 
 All notable changes to Dawn Community are documented in this file.
 
+## V0.17.0 (2026-12-25)
+
+- **Custom CLI Agents**: Configure arbitrary local CLI coding agents (e.g. OpenCode, Aider, Qwen Code) in Settings → Agent CLI with command/path and per-line argument templates supporting `{prompt}` (executed directly without a shell).
+- **Confirmation-Based Memory Suggestions**: Locally detects preference and project-context statements in chat (zh/en, zero extra LLM calls) and surfaces one-click **Save / Dismiss** memory suggestion cards without silently writing to memory.
+- **In-App Update Check**: Added **About & Updates** in Settings displaying the current version dynamically from `package.json` and checking GitHub Releases for newer versions with direct download link and Homebrew upgrade command.
+
 ## V0.16.0 (2026-12-24)
 
 - **System Prompts & Per-Thread Model Memory**: Added global default system prompt in Settings plus per-chat system prompt overrides and per-chat model selection (with backup/restore support).

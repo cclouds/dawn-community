@@ -19,12 +19,53 @@ export const commands = {
   gemini: (input) => ['--approval-mode', 'auto_edit', '-o', 'text', '-p', input],
 }
 export function executable(name) {
+  if (!name || typeof name !== 'string') return
+  if (isAbsolute(name)) {
+    try {
+      accessSync(name, constants.X_OK)
+      if (statSync(name).isFile()) return name
+    } catch {}
+    return
+  }
   for (const dir of process.env.PATH.split(delimiter).filter(isAbsolute)) {
     const p = join(dir, name)
     try {
       accessSync(p, constants.X_OK)
       if (statSync(p).isFile()) return p
     } catch {}
+  }
+}
+export function normalizeCustomAgent(data) {
+  const name = String(data?.name || '').trim()
+  if (!name || name.length > 40) throw Error('智能体名称无效')
+  const command = String(data?.command || '').trim()
+  if (!command || command.length > 240 || /[\x00-\x20\x7f]/.test(command)) throw Error('CLI 命令无效')
+  const rawArgs = Array.isArray(data?.args)
+    ? data.args
+    : String(data?.args || '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+  if (rawArgs.length > 24 || rawArgs.some((a) => typeof a !== 'string' || a.length > 200))
+    throw Error('CLI 参数无效')
+  return { name, command, args: rawArgs }
+}
+export function resolveAgent(agentId, customAgents = []) {
+  if (Object.hasOwn(commands, agentId)) {
+    return { id: agentId, name: agentId, command: agentId, buildArgs: commands[agentId] }
+  }
+  const custom = customAgents.find((a) => a.id === agentId)
+  if (!custom) return null
+  return {
+    id: custom.id,
+    name: custom.name,
+    command: custom.command,
+    buildArgs: (input) => {
+      const hasPlaceholder = custom.args.some((a) => a.includes('{prompt}'))
+      const built = custom.args.map((a) => a.replaceAll('{prompt}', input))
+      if (!hasPlaceholder) built.push(input)
+      return built
+    },
   }
 }
 export function repository(value) {
@@ -112,9 +153,10 @@ function run(program, args, cwd, signal, output) {
     })
   })
 }
-export async function execute(job, signal, save, mask) {
-  const tool = executable(job.agent)
-  if (!tool) throw Error('未安装 ' + job.agent)
+export async function execute(job, signal, save, mask, customAgents = []) {
+  const spec = resolveAgent(job.agent, customAgents)
+  const tool = spec && executable(spec.command)
+  if (!tool) throw Error('未安装 ' + (spec?.name || job.agent))
   const git = (cwd, ...args) => run('git', args, cwd, signal)
   if (!job.base) {
     job.log = job.branch
@@ -153,7 +195,7 @@ export async function execute(job, signal, save, mask) {
     job.text +
     (job.feedback ? '\n请在现有变更上继续。修改意见：' + job.feedback : '')
   let raw = job.log
-  const output = await run(tool, commands[job.agent](prompt), job.dir, signal, (d) => {
+  const output = await run(tool, spec.buildArgs(prompt), job.dir, signal, (d) => {
     raw = (raw + d).slice(-60000)
     job.log = mask(raw)
   })
