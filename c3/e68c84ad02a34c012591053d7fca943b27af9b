@@ -1,0 +1,64 @@
+storage.js
+  s_1f988ee7ef27fa::t_d5f6adb2c2b3bd 56,165-166,175
+scripts/build.sh
+  s_1f988ee7ef27fa::t_d30e834278edd5 41
+web/app.js
+  s_1f988ee7ef27fa::t_87baaa9704e083 223,231,254,495-503,512,560-562,568,572-574,579,672-678,1042-1082,1121-1122,1352,1355-1358
+test/core.test.js
+  s_1f988ee7ef27fa::t_379bdaecbdf19c 467-468
+  s_1f988ee7ef27fa::t_3de107e7669671 9,463-466,469-552
+web/planner.js
+  s_1f988ee7ef27fa::t_58169404dd6513 57,66-105
+scripts/release.sh
+  s_1f988ee7ef27fa::t_4e26e268887426 29-44
+package.json
+  s_1f988ee7ef27fa::t_10346fd9c1a4dd 3
+README.en.md
+  s_1f988ee7ef27fa::t_8353db258c53e9 9-10,12
+CHANGELOG.md
+  s_1f988ee7ef27fa::t_fbde17911d3368 5-12
+docs/features.md
+  s_1f988ee7ef27fa::t_00a3495a33714e 84-90
+errors.js
+  s_1f988ee7ef27fa::t_187cc56585a0cc 56-57
+backup.js
+  s_1f988ee7ef27fa::t_c1f8a986d1e956 29-53,58-66,99,112
+README.md
+  s_1f988ee7ef27fa::t_fdefb0a0b9e9ca 9-10,12
+engine.js
+  s_1f988ee7ef27fa::t_42bd12fc5701c6 26,28-43,384-417,451,465,467-483,485-487,490,496-497,597,795,946-950
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.2",
+  "base_commit_sha": "c3e68c84ad02a34c012591053d7fca943b27af9b",
+  "prompts": {},
+  "sessions": {
+    "s_1f988ee7ef27fa": {
+      "agent_id": {
+        "tool": "antigravity",
+        "id": "5971c575-e6de-4741-94aa-211359d4df34",
+        "model": "gemini-4-neon-medium"
+      },
+      "human_author": "dongxiaopeng.dxp <dongxiaopeng.dxp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00a3495a33714e": 10,
+    "t_10346fd9c1a4dd": 10,
+    "t_187cc56585a0cc": 10,
+    "t_379bdaecbdf19c": 10,
+    "t_3de107e7669671": 10,
+    "t_42bd12fc5701c6": 10,
+    "t_4e26e268887426": 10,
+    "t_58169404dd6513": 10,
+    "t_8353db258c53e9": 10,
+    "t_87baaa9704e083": 10,
+    "t_c1f8a986d1e956": 10,
+    "t_d30e834278edd5": 10,
+    "t_d5f6adb2c2b3bd": 10,
+    "t_f10303d3420402": 10,
+    "t_fbde17911d3368": 10,
+    "t_fdefb0a0b9e9ca": 10
+  }
+}
